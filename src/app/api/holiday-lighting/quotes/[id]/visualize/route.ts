@@ -91,7 +91,6 @@ export async function POST(request: NextRequest, { params }: Params) {
     outbound.append("model", HOLIDAY_LIGHTING_IMAGE_MODEL);
     outbound.append("prompt", lightingPrompt(option, catalog));
     outbound.append("size", (dimensions.width ?? 0) > (dimensions.height ?? 0) ? "1536x1024" : (dimensions.height ?? 0) > (dimensions.width ?? 0) ? "1024x1536" : "1024x1024");
-    outbound.append("input_fidelity", "high");
     outbound.append("quality", "high");
     outbound.append("output_format", "png");
     outbound.append("image[]", new Blob([new Uint8Array(propertyPhoto)], {type:"image/jpeg"}), "property.jpg");
