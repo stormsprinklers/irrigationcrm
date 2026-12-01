@@ -28,6 +28,8 @@ export const maxDuration = 300;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_REQUEST_IMAGE_BYTES = 4 * 1024 * 1024;
 const OPENAI_IMAGE_TIMEOUT_MS = 240_000;
+const HOLIDAY_LIGHTING_IMAGE_MODEL =
+  process.env.HOLIDAY_LIGHTING_IMAGE_MODEL?.trim() || "gpt-image-2.6-sunburst";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -86,7 +88,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       .rotate().resize({width:1536,height:1536,fit:"inside",withoutEnlargement:true}).toColourspace("srgb").jpeg({quality:92}).toBuffer();
     const dimensions = await sharp(propertyPhoto).metadata();
     const outbound = new FormData();
-    outbound.append("model", "gpt-image-1.5");
+    outbound.append("model", HOLIDAY_LIGHTING_IMAGE_MODEL);
     outbound.append("prompt", lightingPrompt(option, catalog));
     outbound.append("size", (dimensions.width ?? 0) > (dimensions.height ?? 0) ? "1536x1024" : (dimensions.height ?? 0) > (dimensions.width ?? 0) ? "1024x1536" : "1024x1024");
     outbound.append("input_fidelity", "high");
