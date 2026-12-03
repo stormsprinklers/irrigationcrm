@@ -58,8 +58,12 @@ export async function POST(request: NextRequest) {
           },
         });
       } catch (error) {
-        if (error instanceof Error && error.message === "Already clocked in") {
-          return badRequestResponse("Already clocked in");
+        if (
+          error instanceof Error &&
+          (error.message === "Already clocked in" ||
+            error.message === "A timesheet entry overlaps the current time")
+        ) {
+          return badRequestResponse(error.message);
         }
         throw error;
       }

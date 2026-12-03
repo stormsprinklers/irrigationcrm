@@ -17,7 +17,7 @@ import {
   usesHourlyPay,
 } from "@/lib/compensation/rates";
 import { toNumber } from "@/lib/visits/totals";
-import type { PayType, VisitStatus } from "@prisma/client";
+import type { PayType, TimeClockEntry, VisitStatus } from "@prisma/client";
 
 export type TimesheetEntryRow = {
   id: string;
@@ -28,6 +28,21 @@ export type TimesheetEntryRow = {
   durationHours: number;
   inProgress: boolean;
 };
+
+export function toTimesheetEntryRow(
+  entry: Pick<TimeClockEntry, "id" | "userId" | "clockInAt" | "clockOutAt">,
+  userName: string
+): TimesheetEntryRow {
+  return {
+    id: entry.id,
+    userId: entry.userId,
+    userName,
+    clockInAt: entry.clockInAt.toISOString(),
+    clockOutAt: entry.clockOutAt?.toISOString() ?? null,
+    durationHours: computeEntryDurationHours(entry),
+    inProgress: entry.clockOutAt == null,
+  };
+}
 
 export async function listTimesheetEntries(
   companyId: string,
@@ -43,15 +58,7 @@ export async function listTimesheetEntries(
     orderBy: [{ clockInAt: "desc" }],
   });
 
-  return entries.map((entry): TimesheetEntryRow => ({
-    id: entry.id,
-    userId: entry.userId,
-    userName: entry.user.name,
-    clockInAt: entry.clockInAt.toISOString(),
-    clockOutAt: entry.clockOutAt?.toISOString() ?? null,
-    durationHours: computeEntryDurationHours(entry),
-    inProgress: entry.clockOutAt == null,
-  }));
+  return entries.map((entry) => toTimesheetEntryRow(entry, entry.user.name));
 }
 
 type UserPaySummary = {

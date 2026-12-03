@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-10-17T19:46:50.340Z",
-  "digest": "d617fa38f1bc4ac8b9e40ffde7e74a51a528405148e1f56c5a1897e65912f889",
-  "totalRoutes": 567,
-  "highPriorityRoutes": 131,
+  "generatedAt": "2026-12-03T04:07:28.949Z",
+  "digest": "8bb27fda5dc3857a03c046eaf323b46f7d00bdf25f81cc43d2d72843764d193d",
+  "totalRoutes": 598,
+  "highPriorityRoutes": 137,
   "middlewareOnlyRoutes": 0,
-  "mutatingRoutes": 415,
+  "mutatingRoutes": 441,
   "rows": [
     {
       "route": "/api/account/companies/find",
@@ -70,6 +70,58 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/account/switch/route.ts"
+    },
+    {
+      "route": "/api/affiliate/customers",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/affiliate/customers/route.ts"
+    },
+    {
+      "route": "/api/affiliate/integration/:id",
+      "methods": "DELETE",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/affiliate/integration/[id]/route.ts"
+    },
+    {
+      "route": "/api/affiliate/integration",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/affiliate/integration/route.ts"
+    },
+    {
+      "route": "/api/affiliate/pipeline",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/affiliate/pipeline/route.ts"
     },
     {
       "route": "/api/ai/owner-assistant/session",
@@ -241,6 +293,19 @@
       "source": "src/app/api/book/public/[slug]/route.ts"
     },
     {
+      "route": "/api/bulb-prep/jobs",
+      "methods": "GET|PATCH",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
+      "reviewPriority": "standard",
+      "source": "src/app/api/bulb-prep/jobs/route.ts"
+    },
+    {
       "route": "/api/campaigns/:id",
       "methods": "DELETE|GET|PATCH",
       "audience": "staff",
@@ -306,6 +371,19 @@
       "source": "src/app/api/contact-lists/route.ts"
     },
     {
+      "route": "/api/cron/customers/pipeline-followups",
+      "methods": "GET",
+      "audience": "scheduler",
+      "authentication": "cron-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "not-local",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/cron/customers/pipeline-followups/route.ts"
+    },
+    {
       "route": "/api/cron/expense-card-topup",
       "methods": "GET",
       "audience": "scheduler",
@@ -343,6 +421,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "high",
       "source": "src/app/api/cron/marketing/drip/route.ts"
+    },
+    {
+      "route": "/api/cron/marketing/pipeline-conversions",
+      "methods": "GET",
+      "audience": "scheduler",
+      "authentication": "cron-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "not-local",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/cron/marketing/pipeline-conversions/route.ts"
     },
     {
       "route": "/api/cron/marketing/social-publish",
@@ -466,7 +557,7 @@
       "methods": "POST",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
-      "roles": "permission-helper",
+      "roles": "not-explicit",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
@@ -502,14 +593,14 @@
     },
     {
       "route": "/api/customers/:id/payment-method",
-      "methods": "GET|POST",
+      "methods": "DELETE|GET|PATCH|POST",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
       "roles": "permission-helper",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
-      "auditEvidence": "none-detected",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/customers/[id]/payment-method/route.ts"
     },
@@ -826,6 +917,45 @@
       "source": "src/app/api/customers/import/route.ts"
     },
     {
+      "route": "/api/customers/pipeline/:id/follow-up",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/customers/pipeline/[id]/follow-up/route.ts"
+    },
+    {
+      "route": "/api/customers/pipeline/:id",
+      "methods": "PATCH",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/customers/pipeline/[id]/route.ts"
+    },
+    {
+      "route": "/api/customers/pipeline",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/customers/pipeline/route.ts"
+    },
+    {
       "route": "/api/customers",
       "methods": "GET|POST",
       "audience": "staff",
@@ -917,8 +1047,21 @@
       "source": "src/app/api/estimates/[id]/financing/route.ts"
     },
     {
+      "route": "/api/estimates/:id/holiday-lighting-specs",
+      "methods": "PATCH",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/estimates/[id]/holiday-lighting-specs/route.ts"
+    },
+    {
       "route": "/api/estimates/:id/invoice",
-      "methods": "POST",
+      "methods": "GET|POST",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
       "roles": "not-explicit",
@@ -996,14 +1139,14 @@
     },
     {
       "route": "/api/estimates/:id/post-approval",
-      "methods": "POST",
+      "methods": "GET|POST",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
-      "roles": "not-explicit",
+      "roles": "permission-helper",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
-      "auditEvidence": "none-detected",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/estimates/[id]/post-approval/route.ts"
     },
@@ -1074,14 +1217,14 @@
     },
     {
       "route": "/api/estimates/needs-scheduling",
-      "methods": "GET",
+      "methods": "GET|PATCH",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
-      "roles": "not-explicit",
+      "roles": "permission-helper",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
-      "sideEffects": "no",
-      "auditEvidence": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/estimates/needs-scheduling/route.ts"
     },
@@ -1227,6 +1370,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/holiday-lighting/quotes/[id]/create-estimate/route.ts"
+    },
+    {
+      "route": "/api/holiday-lighting/quotes/:id/option-preview",
+      "methods": "DELETE|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/holiday-lighting/quotes/[id]/option-preview/route.ts"
     },
     {
       "route": "/api/holiday-lighting/quotes/:id/photo",
@@ -1435,6 +1591,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/inbox/leads/route.ts"
+    },
+    {
+      "route": "/api/inbox/media/client-upload",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/inbox/media/client-upload/route.ts"
     },
     {
       "route": "/api/inbox/media/upload",
@@ -2464,6 +2633,19 @@
       "source": "src/app/api/marketing/google-ads/customers/route.ts"
     },
     {
+      "route": "/api/marketing/google-ads/pipeline-conversions",
+      "methods": "PUT",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "permission-helper",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/google-ads/pipeline-conversions/route.ts"
+    },
+    {
       "route": "/api/marketing/google-ads",
       "methods": "DELETE|GET",
       "audience": "staff",
@@ -2867,6 +3049,19 @@
       "source": "src/app/api/marketing/meta-ads/accounts/route.ts"
     },
     {
+      "route": "/api/marketing/meta-ads/conversions/test",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "permission-helper",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/meta-ads/conversions/test/route.ts"
+    },
+    {
       "route": "/api/marketing/meta-ads/settings",
       "methods": "DELETE|GET|PATCH|PUT",
       "audience": "staff",
@@ -2904,6 +3099,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/marketing/organic-seo/rankings/route.ts"
+    },
+    {
+      "route": "/api/marketing/pipeline-conversions/status",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "permission-helper",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/pipeline-conversions/status/route.ts"
     },
     {
       "route": "/api/marketing/referrals/connect",
@@ -3307,6 +3515,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/marketing/website-analytics/live/route.ts"
+    },
+    {
+      "route": "/api/marketing/zapier/settings",
+      "methods": "DELETE|GET|PATCH",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "permission-helper",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/zapier/settings/route.ts"
     },
     {
       "route": "/api/media/:id",
@@ -3751,6 +3972,19 @@
       "source": "src/app/api/notifications/route.ts"
     },
     {
+      "route": "/api/payments/card-on-file",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/payments/card-on-file/route.ts"
+    },
+    {
       "route": "/api/payments/checkout",
       "methods": "POST",
       "audience": "staff",
@@ -3959,6 +4193,19 @@
       "source": "src/app/api/portal/estimates/[id]/financing/route.ts"
     },
     {
+      "route": "/api/portal/estimates/:id/maps-key",
+      "methods": "GET",
+      "audience": "customer",
+      "authentication": "portal-session",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/portal/estimates/[id]/maps-key/route.ts"
+    },
+    {
       "route": "/api/portal/estimates/:id/pay-later",
       "methods": "POST",
       "audience": "customer",
@@ -3996,6 +4243,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "high",
       "source": "src/app/api/portal/estimates/[id]/signature/route.ts"
+    },
+    {
+      "route": "/api/portal/estimates/:id/vsl-viewed",
+      "methods": "POST",
+      "audience": "customer",
+      "authentication": "portal-session",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/portal/estimates/[id]/vsl-viewed/route.ts"
     },
     {
       "route": "/api/portal/estimates",
@@ -4467,7 +4727,7 @@
     },
     {
       "route": "/api/price-book/items",
-      "methods": "GET|POST",
+      "methods": "DELETE|GET|POST",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
       "roles": "permission-helper",
@@ -4505,6 +4765,19 @@
       "source": "src/app/api/price-book/pricing-forms/route.ts"
     },
     {
+      "route": "/api/public/affiliate/customers",
+      "methods": "POST",
+      "audience": "public",
+      "authentication": "public-or-capability-token",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
+      "reviewPriority": "high",
+      "source": "src/app/api/public/affiliate/customers/route.ts"
+    },
+    {
       "route": "/api/public/blob",
       "methods": "GET",
       "audience": "public",
@@ -4516,6 +4789,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "high",
       "source": "src/app/api/public/blob/route.ts"
+    },
+    {
+      "route": "/api/public/estimate-vsl-upload",
+      "methods": "POST",
+      "audience": "public",
+      "authentication": "public-or-capability-token",
+      "roles": "ADMIN|MANAGER",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/public/estimate-vsl-upload/route.ts"
     },
     {
       "route": "/api/public/invoices/:token/attachments/:attachmentId",
@@ -4622,6 +4908,19 @@
       "source": "src/app/api/schedule/filters/route.ts"
     },
     {
+      "route": "/api/schedule/holiday-lighting-export",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "permission-helper",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/schedule/holiday-lighting-export/route.ts"
+    },
+    {
       "route": "/api/schedule/jobs/:id",
       "methods": "DELETE|PATCH",
       "audience": "staff",
@@ -4672,6 +4971,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/schedule/team/route.ts"
+    },
+    {
+      "route": "/api/schedule/technician-day-preview",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/schedule/technician-day-preview/route.ts"
     },
     {
       "route": "/api/schedule/time-off/:id",
@@ -5064,6 +5376,19 @@
       "source": "src/app/api/settings/crews/route.ts"
     },
     {
+      "route": "/api/settings/employees/:id/affiliate-link",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "permission-helper",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
+      "reviewPriority": "standard",
+      "source": "src/app/api/settings/employees/[id]/affiliate-link/route.ts"
+    },
+    {
       "route": "/api/settings/employees/:id/archive",
       "methods": "POST",
       "audience": "staff",
@@ -5179,6 +5504,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/settings/estimates/route.ts"
+    },
+    {
+      "route": "/api/settings/estimates/vsl",
+      "methods": "DELETE",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "ADMIN|MANAGER",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/settings/estimates/vsl/route.ts"
     },
     {
       "route": "/api/settings/expense-cards/activity",
@@ -5517,6 +5855,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/settings/parts-suppliers/route.ts"
+    },
+    {
+      "route": "/api/settings/pipeline-followups",
+      "methods": "GET|PATCH",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "permission-helper",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/settings/pipeline-followups/route.ts"
     },
     {
       "route": "/api/settings/portal-offers/:id",
@@ -6338,6 +6689,19 @@
       "source": "src/app/api/time-clock/route.ts"
     },
     {
+      "route": "/api/timesheets/:id",
+      "methods": "PATCH",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
+      "reviewPriority": "standard",
+      "source": "src/app/api/timesheets/[id]/route.ts"
+    },
+    {
       "route": "/api/timesheets/pay-preview",
       "methods": "GET",
       "audience": "staff",
@@ -6352,14 +6716,14 @@
     },
     {
       "route": "/api/timesheets",
-      "methods": "GET",
+      "methods": "GET|POST",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
       "roles": "not-explicit",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
-      "sideEffects": "no",
-      "auditEvidence": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/timesheets/route.ts"
     },
@@ -6378,7 +6742,7 @@
     },
     {
       "route": "/api/twilio/mms/media",
-      "methods": "GET",
+      "methods": "GET|HEAD",
       "audience": "provider",
       "authentication": "twilio-signature",
       "roles": "not-explicit",
@@ -6845,6 +7209,19 @@
       "source": "src/app/api/vehicles/[id]/summarize/route.ts"
     },
     {
+      "route": "/api/vehicles/export",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/vehicles/export/route.ts"
+    },
+    {
       "route": "/api/vehicles",
       "methods": "GET|POST",
       "audience": "staff",
@@ -6923,8 +7300,21 @@
       "source": "src/app/api/visits/[id]/discounts/route.ts"
     },
     {
+      "route": "/api/visits/:id/holiday-lighting-specs",
+      "methods": "PATCH",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/visits/[id]/holiday-lighting-specs/route.ts"
+    },
+    {
       "route": "/api/visits/:id/invoice",
-      "methods": "POST",
+      "methods": "GET|POST",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
       "roles": "not-explicit",
@@ -6934,6 +7324,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/visits/[id]/invoice/route.ts"
+    },
+    {
+      "route": "/api/visits/:id/job-costs",
+      "methods": "GET|PATCH",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "ADMIN|MANAGER|TECH|INSTALLER",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/visits/[id]/job-costs/route.ts"
     },
     {
       "route": "/api/visits/:id/line-items",

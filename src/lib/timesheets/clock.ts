@@ -1,7 +1,6 @@
-import type { PayPeriodType, TimeClockEntry } from "@prisma/client";
+import type { PayPeriodType, Prisma, TimeClockEntry } from "@prisma/client";
 import {
   addDays,
-  addMonths,
   endOfDay,
   endOfMonth,
   startOfDay,
@@ -32,28 +31,55 @@ export async function getOpenClockEntry(userId: string) {
   });
 }
 
-export async function clockIn(userId: string, companyId: string) {
-  const open = await getOpenClockEntry(userId);
-  if (open) {
-    throw new Error("Already clocked in");
-  }
-  return prisma.timeClockEntry.create({
-    data: {
-      userId,
+// Serialize writes for one employee so a second writer sees the first shift before checking for overlaps.
+export async function lockEmployeeTimeClock(tx: Prisma.TransactionClient, userId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`time-clock:${userId}`}))`;
+}
+
+export function findOverlappingTimeClockEntry(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  userId: string,
+  clockInAt: Date,
+  clockOutAt: Date | null,
+  excludeId?: string
+) {
+  return tx.timeClockEntry.findFirst({
+    where: {
       companyId,
-      clockInAt: new Date(),
+      userId,
+      ...(excludeId ? { id: { not: excludeId } } : {}),
+      ...(clockOutAt ? { clockInAt: { lt: clockOutAt } } : {}),
+      OR: [{ clockOutAt: null }, { clockOutAt: { gt: clockInAt } }],
     },
+    select: { id: true, clockOutAt: true },
+  });
+}
+
+export async function clockIn(userId: string, companyId: string) {
+  return prisma.$transaction(async (tx) => {
+    await lockEmployeeTimeClock(tx, userId);
+    const clockInAt = new Date();
+    const overlap = await findOverlappingTimeClockEntry(tx, companyId, userId, clockInAt, null);
+    if (overlap) {
+      throw new Error(overlap.clockOutAt ? "A timesheet entry overlaps the current time" : "Already clocked in");
+    }
+    return tx.timeClockEntry.create({ data: { userId, companyId, clockInAt } });
   });
 }
 
 export async function clockOut(userId: string) {
-  const open = await getOpenClockEntry(userId);
-  if (!open) {
-    throw new Error("Not clocked in");
-  }
-  return prisma.timeClockEntry.update({
-    where: { id: open.id },
-    data: { clockOutAt: new Date() },
+  return prisma.$transaction(async (tx) => {
+    await lockEmployeeTimeClock(tx, userId);
+    const open = await tx.timeClockEntry.findFirst({
+      where: { userId, clockOutAt: null },
+      orderBy: { clockInAt: "desc" },
+    });
+    if (!open) throw new Error("Not clocked in");
+    return tx.timeClockEntry.update({
+      where: { id: open.id },
+      data: { clockOutAt: new Date() },
+    });
   });
 }
 

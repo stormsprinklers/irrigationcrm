@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { format, startOfWeek, subWeeks } from "date-fns";
+import { addDays, endOfDay, format, parseISO, startOfDay, startOfWeek, subWeeks } from "date-fns";
 import Link from "next/link";
-import { Pencil } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { ContentArea } from "@/components/layout/ContentArea";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Badge } from "@/components/ui/badge";
@@ -59,12 +59,15 @@ export function TimesheetsPageInner() {
   const [canViewPayPreview, setCanViewPayPreview] = useState(false);
   const [paySummaries, setPaySummaries] = useState<PaySummary[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editingEntry, setEditingEntry] = useState<TimesheetEntry | null>(null);
+  const [entryDialog, setEntryDialog] = useState<{ entry: TimesheetEntry | null } | null>(null);
 
   const loadEntries = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams({ from, to });
+      const params = new URLSearchParams({
+        from: startOfDay(from ? parseISO(from) : new Date()).toISOString(),
+        to: endOfDay(to ? parseISO(to) : new Date()).toISOString(),
+      });
       if (userId) params.set("userId", userId);
       const res = await fetch(`/api/timesheets?${params}`);
       const data = await res.json();
@@ -108,7 +111,27 @@ export function TimesheetsPageInner() {
   function setLastWeek() {
     const start = subWeeks(startOfWeek(new Date(), { weekStartsOn: 0 }), 1);
     setFrom(format(start, "yyyy-MM-dd"));
-    setTo(format(new Date(start.getTime() + 6 * 86400000), "yyyy-MM-dd"));
+    setTo(format(addDays(start, 6), "yyyy-MM-dd"));
+  }
+
+  function handleEntrySaved(savedEntry: TimesheetEntry) {
+    const wasAdded = entryDialog?.entry === null;
+    setEntryDialog(null);
+    if (canViewPayPreview) void loadPayPreview();
+
+    if (wasAdded) {
+      const shiftDate = format(new Date(savedEntry.clockInAt), "yyyy-MM-dd");
+      const today = format(new Date(), "yyyy-MM-dd");
+      const outsideDateRange = shiftDate < (from || today) || shiftDate > (to || today);
+      const outsideEmployeeFilter = Boolean(userId && savedEntry.userId !== userId);
+      if (outsideDateRange) {
+        setFrom(shiftDate);
+        setTo(shiftDate);
+      }
+      if (outsideEmployeeFilter) setUserId(savedEntry.userId);
+      if (outsideDateRange || outsideEmployeeFilter) return;
+    }
+    void loadEntries();
   }
 
   return (
@@ -116,7 +139,13 @@ export function TimesheetsPageInner() {
       <PageHeader
         breadcrumb={["Timesheets"]}
         title="Timesheets"
-        subtitle="Review employee clock in/out records and correct timesheets"
+        subtitle="Review employee clock-in and clock-out records"
+        actions={canEdit ? (
+          <Button type="button" onClick={() => setEntryDialog({ entry: null })}>
+            <Plus className="h-4 w-4" />
+            Add entry
+          </Button>
+        ) : null}
       />
 
       <div className="mb-6 flex flex-wrap items-end gap-3">
@@ -192,7 +221,7 @@ export function TimesheetsPageInner() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={() => setEditingEntry(entry)}
+                        onClick={() => setEntryDialog({ entry })}
                       >
                         <Pencil className="h-3.5 w-3.5" />
                         Adjust
@@ -255,15 +284,15 @@ export function TimesheetsPageInner() {
           </div>
         </section>
       ) : null}
-      <TimesheetEditDialog
-        entry={editingEntry}
-        onClose={() => setEditingEntry(null)}
-        onSaved={() => {
-          setEditingEntry(null);
-          void loadEntries();
-          if (canViewPayPreview) void loadPayPreview();
-        }}
-      />
+      {entryDialog ? (
+        <TimesheetEditDialog
+          entry={entryDialog.entry}
+          employees={employees}
+          selectedEmployeeId={employees.some((employee) => employee.id === userId) ? userId : ""}
+          onClose={() => setEntryDialog(null)}
+          onSaved={handleEntrySaved}
+        />
+      ) : null}
     </ContentArea>
   );
 }

@@ -7,9 +7,10 @@ import {
 } from "@/lib/api-auth";
 import { writeStaffAuditLog } from "@/lib/audit/staff-audit";
 import { prisma } from "@/lib/prisma";
-import { computeEntryDurationHours } from "@/lib/timesheets/clock";
+import { findOverlappingTimeClockEntry, lockEmployeeTimeClock } from "@/lib/timesheets/clock";
 import { validateTimesheetCorrection } from "@/lib/timesheets/edit";
 import { canEditTimesheets } from "@/lib/timesheets/permissions";
+import { toTimesheetEntryRow } from "@/lib/timesheets/queries";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -19,11 +20,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (!canEditTimesheets(user.role)) return forbiddenResponse();
 
     const { id } = await params;
-    const existing = await prisma.timeClockEntry.findFirst({
+    const target = await prisma.timeClockEntry.findFirst({
       where: { id, companyId: user.companyId },
-      include: { user: { select: { id: true, name: true } } },
+      select: { userId: true },
     });
-    if (!existing) return NextResponse.json({ error: "Timesheet entry not found" }, { status: 404 });
+    if (!target) return NextResponse.json({ error: "Timesheet entry not found" }, { status: 404 });
 
     const body = (await request.json().catch(() => ({}))) as {
       clockInAt?: string;
@@ -48,27 +49,36 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const validationError = validateTimesheetCorrection(clockInAt, clockOutAt);
     if (validationError) return badRequestResponse(validationError);
 
-    const overlap = await prisma.timeClockEntry.findFirst({
-      where: {
-        id: { not: existing.id },
-        companyId: user.companyId,
-        userId: existing.userId,
-        clockInAt: { lt: clockOutAt ?? new Date("9999-12-31T23:59:59.999Z") },
-        OR: [{ clockOutAt: null }, { clockOutAt: { gt: clockInAt } }],
-      },
-      select: { id: true },
+    const result = await prisma.$transaction(async (tx) => {
+      await lockEmployeeTimeClock(tx, target.userId);
+      const existing = await tx.timeClockEntry.findFirst({
+        where: { id, companyId: user.companyId, userId: target.userId },
+        include: { user: { select: { name: true } } },
+      });
+      if (!existing) return { status: "not-found" } as const;
+
+      const overlap = await findOverlappingTimeClockEntry(
+        tx, user.companyId, existing.userId, clockInAt, clockOutAt, existing.id
+      );
+      if (overlap) return { status: "overlap" } as const;
+
+      const updated = await tx.timeClockEntry.update({
+        where: { id: existing.id },
+        data: { clockInAt, clockOutAt },
+      });
+      return { status: "updated", existing, updated } as const;
     });
-    if (overlap) {
+    if (result.status === "not-found") {
+      return NextResponse.json({ error: "Timesheet entry not found" }, { status: 404 });
+    }
+    if (result.status === "overlap") {
       return NextResponse.json(
         { error: "This correction overlaps another shift for this employee" },
         { status: 409 }
       );
     }
 
-    const updated = await prisma.timeClockEntry.update({
-      where: { id: existing.id },
-      data: { clockInAt, clockOutAt },
-    });
+    const { existing, updated } = result;
 
     await writeStaffAuditLog({
       companyId: user.companyId,
@@ -89,15 +99,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     });
 
     return NextResponse.json({
-      entry: {
-        id: updated.id,
-        userId: existing.user.id,
-        userName: existing.user.name,
-        clockInAt: updated.clockInAt.toISOString(),
-        clockOutAt: updated.clockOutAt?.toISOString() ?? null,
-        durationHours: computeEntryDurationHours(updated),
-        inProgress: updated.clockOutAt == null,
-      },
+      entry: toTimesheetEntryRow(updated, existing.user.name),
     });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") return unauthorizedResponse();
