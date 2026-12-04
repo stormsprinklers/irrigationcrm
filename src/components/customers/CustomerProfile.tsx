@@ -50,6 +50,7 @@ import { IssueRefundDialog } from "@/components/invoices/IssueRefundDialog";
 import { DeleteInvoiceDialog } from "@/components/invoices/DeleteInvoiceDialog";
 import { InvoiceNotesDialog } from "@/components/invoices/InvoiceNotesDialog";
 import { InvoiceDetailsDialog } from "@/components/invoices/InvoiceDetailsDialog";
+import { InvoiceReceiptDialog } from "@/components/invoices/InvoiceReceiptDialog";
 import { VisitBillingDialog } from "@/components/invoices/VisitBillingDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { canAccessInvoices, canIssueRefunds } from "@/lib/invoices/permissions";
@@ -298,6 +299,7 @@ export function CustomerProfile({ customerId }: Props) {
   const [voidInvoiceId, setVoidInvoiceId] = useState<string | null>(null);
   const [notesInvoiceId, setNotesInvoiceId] = useState<string | null>(null);
   const [viewInvoiceId, setViewInvoiceId] = useState<string | null>(null);
+  const [receiptInvoice, setReceiptInvoice] = useState<{ id: string; invoiceNumber: string } | null>(null);
   const [billingVisitId, setBillingVisitId] = useState<string | null>(null);
   const [invoiceActingId, setInvoiceActingId] = useState<string | null>(null);
   const [deletingInvoice, setDeletingInvoice] = useState(false);
@@ -1686,6 +1688,17 @@ export function CustomerProfile({ customerId }: Props) {
                             <Button type="button" variant="ghost" size="sm" onClick={() => setViewInvoiceId(invoice.id)}>
                               View
                             </Button>
+                            {invoice.status === "PAID" ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={acting}
+                                onClick={() => setReceiptInvoice({ id: invoice.id, invoiceNumber: invoice.invoiceNumber })}
+                              >
+                                Send receipt
+                              </Button>
+                            ) : null}
                             {balanceDue > 0 && invoice.status !== "VOID" ? (
                               <Button
                                 type="button"
@@ -2013,6 +2026,13 @@ export function CustomerProfile({ customerId }: Props) {
       />
 
       <InvoiceDetailsDialog invoiceId={viewInvoiceId} onClose={() => setViewInvoiceId(null)} />
+      {receiptInvoice ? (
+        <InvoiceReceiptDialog
+          invoiceId={receiptInvoice.id}
+          invoiceNumber={receiptInvoice.invoiceNumber}
+          onClose={() => setReceiptInvoice(null)}
+        />
+      ) : null}
 
       {billingVisitId && customer ? (
         <VisitBillingDialog

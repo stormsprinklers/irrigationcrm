@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-03T04:07:28.949Z",
-  "digest": "8bb27fda5dc3857a03c046eaf323b46f7d00bdf25f81cc43d2d72843764d193d",
-  "totalRoutes": 598,
+  "generatedAt": "2026-12-04T01:12:33.546Z",
+  "digest": "fb0ba37b7c73e11ff2c364e5c5be38e56c108472b29bb67da0f9868d3d736465",
+  "totalRoutes": 599,
   "highPriorityRoutes": 137,
   "middlewareOnlyRoutes": 0,
-  "mutatingRoutes": 441,
+  "mutatingRoutes": 442,
   "rows": [
     {
       "route": "/api/account/companies/find",
@@ -2020,6 +2020,19 @@
       "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/invoices/[id]/public-link/route.ts"
+    },
+    {
+      "route": "/api/invoices/:id/receipt",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
+      "reviewPriority": "standard",
+      "source": "src/app/api/invoices/[id]/receipt/route.ts"
     },
     {
       "route": "/api/invoices/:id/refund",

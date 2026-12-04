@@ -181,7 +181,9 @@ export async function sendOperationalNotification(params: {
   });
   if (!company) return result;
 
-  if (!(await isEventEnabled(company, params.event))) {
+  const manualPaidReceipt =
+    params.event === "INVOICE_PAID_RECEIPT" && options.explicitChannelSend && options.emailOnly;
+  if (!manualPaidReceipt && !(await isEventEnabled(company, params.event))) {
     result.skipped.push(`${params.event} notifications disabled`);
     return result;
   }
@@ -191,15 +193,17 @@ export async function sendOperationalNotification(params: {
     : options.smsOnly
       ? Channel.SMS
       : null;
-  let rules = await prisma.notificationRule.findMany({
-    where: {
-      companyId: params.companyId,
-      event: params.event,
-      enabled: true,
-      ...(requestedChannel ? { template: { channel: requestedChannel } } : {}),
-    },
-    include: { template: true },
-  });
+  let rules: Array<{ template: { channel: Channel; body: string; subject?: string | null } }> =
+    await prisma.notificationRule.findMany({
+      where: {
+        companyId: params.companyId,
+        event: params.event,
+        enabled: true,
+        ...(requestedChannel ? { template: { channel: requestedChannel } } : {}),
+      },
+      include: { template: true },
+      ...(manualPaidReceipt ? { orderBy: { updatedAt: "desc" }, take: 1 } : {}),
+    });
   if (rules.length === 0 && options.explicitChannelSend) {
     rules = await prisma.notificationRule.findMany({
       where: {
@@ -208,7 +212,15 @@ export async function sendOperationalNotification(params: {
         ...(requestedChannel ? { template: { channel: requestedChannel } } : {}),
       },
       include: { template: true },
+      ...(manualPaidReceipt ? { orderBy: { updatedAt: "desc" }, take: 1 } : {}),
     });
+  }
+  if (rules.length === 0 && manualPaidReceipt) {
+    const { DEFAULT_TEMPLATES } = await import("./templates");
+    const template = DEFAULT_TEMPLATES.find(
+      (item) => item.event === params.event && item.channel === Channel.EMAIL
+    );
+    if (template) rules = [{ template }];
   }
   if (rules.length === 0) return result;
 

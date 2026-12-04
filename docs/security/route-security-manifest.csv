@@ -154,6 +154,7 @@
 "/api/integrations/website/winterization","POST","integration","integration-key","not-explicit","present","none-detected","yes","present","high","src/app/api/integrations/website/winterization/route.ts"
 "/api/invoices/:id/notes","DELETE|GET|PATCH|POST","staff","staff-session-or-mobile-bearer","not-explicit","present","none-detected","yes","none-detected","standard","src/app/api/invoices/[id]/notes/route.ts"
 "/api/invoices/:id/public-link","DELETE|POST","staff","staff-session-or-mobile-bearer","not-explicit","present","none-detected","yes","present","standard","src/app/api/invoices/[id]/public-link/route.ts"
+"/api/invoices/:id/receipt","GET|POST","staff","staff-session-or-mobile-bearer","not-explicit","present","none-detected","yes","present","standard","src/app/api/invoices/[id]/receipt/route.ts"
 "/api/invoices/:id/refund","POST","staff","staff-session-or-mobile-bearer","not-explicit","present","none-detected","yes","none-detected","standard","src/app/api/invoices/[id]/refund/route.ts"
 "/api/invoices/:id/remind","POST","staff","staff-session-or-mobile-bearer","not-explicit","present","none-detected","yes","none-detected","standard","src/app/api/invoices/[id]/remind/route.ts"
 "/api/invoices/:id","DELETE|GET","staff","staff-session-or-mobile-bearer","not-explicit","present","none-detected","yes","none-detected","standard","src/app/api/invoices/[id]/route.ts"

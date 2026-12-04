@@ -216,22 +216,32 @@ export async function buildReceiptPdf(params: {
   workSummary?: string | null;
   reviewUrl?: string | null;
 }): Promise<Buffer | null> {
-  const invoice = await prisma.invoice.findFirst({
-    where: { id: params.invoiceId, companyId: params.companyId },
+  const invoice = await loadReceiptInvoice(params.invoiceId, params.companyId);
+  if (!invoice?.customer) return null;
+  return renderReceiptPdf(invoice, params);
+}
+
+export function loadReceiptInvoice(invoiceId: string, companyId: string) {
+  return prisma.invoice.findFirst({
+    where: { id: invoiceId, companyId },
     include: {
       customer: true,
       company: true,
-      lineItems: { orderBy: { sortOrder: "asc" } },
-      payments: { orderBy: { paidAt: "desc" } },
+      lineItems: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
+      payments: { orderBy: [{ paidAt: "desc" }, { id: "asc" }] },
       visit: {
         include: {
-          attachments: { orderBy: { createdAt: "asc" } },
+          attachments: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
         },
       },
     },
   });
-  if (!invoice?.customer) return null;
+}
 
+export async function renderReceiptPdf(
+  invoice: NonNullable<Awaited<ReturnType<typeof loadReceiptInvoice>>>,
+  params: { workSummary?: string | null; reviewUrl?: string | null }
+): Promise<Buffer> {
   const pdf = new SimplePdf(invoice.company.brandPrimaryColor);
   const logo = await logoJpeg(invoice.company.emailLogoUrl);
   if (logo) pdf.addJpeg(logo, undefined, {width: 160, height: 64});
