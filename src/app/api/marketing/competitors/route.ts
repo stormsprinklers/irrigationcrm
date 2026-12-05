@@ -25,6 +25,13 @@ function normalizeWebsiteUrl(value: unknown) {
   }
 }
 
+function optionalCoordinate(value: unknown) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export async function GET() {
   try {
     const user = await requireSessionUser();
@@ -102,8 +109,8 @@ export async function POST(request: NextRequest) {
     const rawWebsiteUrl = String(body.websiteUrl ?? "").trim();
     const websiteUrl = normalizeWebsiteUrl(rawWebsiteUrl);
     if (rawWebsiteUrl && !websiteUrl) return badRequestResponse("Website URL must use http or https");
-    const latitude = Number(body.latitude);
-    const longitude = Number(body.longitude);
+    const latitude = optionalCoordinate(body.latitude);
+    const longitude = optionalCoordinate(body.longitude);
     const competitor = await prisma.competitorBrand.create({
       data: {
         companyId: user.companyId,
@@ -111,14 +118,14 @@ export async function POST(request: NextRequest) {
         websiteUrl,
         domain: normalizeDomain(body.domain ?? websiteUrl),
         profiles:
-          body.placeId || body.cid || Number.isFinite(latitude) || Number.isFinite(longitude)
+          body.placeId || body.cid || latitude !== null || longitude !== null
             ? {
                 create: {
                   title: name,
                   placeId: String(body.placeId ?? "").trim() || null,
                   cid: String(body.cid ?? "").trim() || null,
-                  latitude: Number.isFinite(latitude) ? latitude : null,
-                  longitude: Number.isFinite(longitude) ? longitude : null,
+                  latitude,
+                  longitude,
                   websiteUrl,
                   domain: normalizeDomain(body.domain ?? websiteUrl),
                 },

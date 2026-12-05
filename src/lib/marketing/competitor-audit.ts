@@ -223,7 +223,9 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
   const domain = competitor.domain ?? profile?.domain ?? normalizeDomain(websiteUrl);
 
   const searchPoints = [
-    ...(profile?.latitude != null && profile?.longitude != null
+    ...(profile?.latitude != null &&
+    profile?.longitude != null &&
+    (profile.latitude !== 0 || profile.longitude !== 0)
       ? [{ latitude: profile.latitude, longitude: profile.longitude }]
       : []),
     ...cities.map((target) => ({ latitude: target.latitude, longitude: target.longitude })),
