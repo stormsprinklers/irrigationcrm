@@ -428,7 +428,7 @@ export function CompetitorAnalysisDashboard() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
-            <div><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" />Tracked competitors</CardTitle><CardDescription>Add up to ten brands. A brand may have multiple GBP locations.</CardDescription></div>
+            <div><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" />Tracked competitors</CardTitle><CardDescription>Each competitor can have multiple GBP locations.</CardDescription></div>
             {data.competitors.length > 0 && (
               <Button variant="outline" size="sm" asChild>
                 <a href="/api/marketing/competitors/export" download><Download className="mr-2 h-4 w-4" />Download full audit CSV</a>
@@ -441,9 +441,9 @@ export function CompetitorAnalysisDashboard() {
               <Input placeholder="Website URL" value={form.websiteUrl} onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })} />
               <Input placeholder="Place ID (optional)" value={form.placeId} onChange={(e) => setForm({ ...form, placeId: e.target.value })} />
               <Input inputMode="decimal" placeholder="Latitude (optional)" value={form.latitude} onChange={(e) => setForm({ ...form, latitude: e.target.value })} />
-              <div className="flex gap-2"><Input inputMode="decimal" placeholder="Longitude" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} /><Button disabled={busy === "add" || data.competitors.length >= 10} type="submit"><Plus className="mr-1 h-4 w-4" />Add</Button></div>
+              <div className="flex gap-2"><Input inputMode="decimal" placeholder="Longitude" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} /><Button disabled={busy === "add"} type="submit"><Plus className="mr-1 h-4 w-4" />Add</Button></div>
             </form>
-            <p className="mt-3 text-xs text-muted-foreground">{data.competitors.length} of 10 competitor slots used. Enter the business name and website; the audit will search Google Maps and save the matching GBP automatically. Place ID is optional.</p>
+            <p className="mt-3 text-xs text-muted-foreground">Enter the business name and website so the audit can find and save the matching Google Business Profile. Place ID is optional.</p>
           </CardContent>
         </Card>
 
@@ -478,7 +478,31 @@ export function CompetitorAnalysisDashboard() {
           <CardContent className="space-y-4">
             <div className="grid gap-2 sm:grid-cols-4"><Input value={discovery.keyword} onChange={(e) => setDiscovery({ ...discovery, keyword: e.target.value })} className="sm:col-span-2" /><Input value={discovery.latitude} onChange={(e) => setDiscovery({ ...discovery, latitude: e.target.value })} placeholder="Latitude" /><Input value={discovery.longitude} onChange={(e) => setDiscovery({ ...discovery, longitude: e.target.value })} placeholder="Longitude" /></div>
             <Button variant="outline" disabled={!data.configured || busy === "discover"} onClick={discover}>{busy === "discover" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Radar className="mr-2 h-4 w-4" />}Discover competitors</Button>
-            {discoveryResults.length ? <><div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-3"><span className="text-xs font-medium">Assign a found GBP to:</span><select className={nativeSelectClassName} value={locationTargetId} onChange={(event) => setLocationTargetId(event.target.value)}><option value="">Choose competitor</option>{data.competitors.map((competitor) => <option key={competitor.id} value={competitor.id}>{competitor.name}</option>)}</select></div><div className="max-h-80 divide-y overflow-auto rounded-md border">{discoveryResults.slice(0, 20).map((result, index) => <div key={`${text(result.place_id)}-${index}`} className="flex items-center justify-between gap-3 p-3 text-sm"><div><p className="font-medium">{text(result.title)}</p><p className="text-xs text-muted-foreground">Rank {number(result.rank_group) ?? index + 1} · {text(result.address)}</p></div><div className="flex gap-1"><Button size="sm" variant="outline" disabled={!locationTargetId || busy === "add-location"} onClick={() => addDiscoveredLocation(result)}>Add location</Button><Button size="sm" variant="ghost" disabled={data.competitors.length >= 10} onClick={() => addDiscovered(result)}>New competitor</Button></div></div>)}</div></> : null}
+            {discoveryResults.length > 0 && (
+              <>
+                <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-3">
+                  <label htmlFor="discovered-location-competitor" className="text-xs font-medium">Assign a found GBP to:</label>
+                  <select id="discovered-location-competitor" className={nativeSelectClassName} value={locationTargetId} onChange={(event) => setLocationTargetId(event.target.value)}>
+                    <option value="">Choose competitor</option>
+                    {data.competitors.map((competitor) => <option key={competitor.id} value={competitor.id}>{competitor.name}</option>)}
+                  </select>
+                </div>
+                <div className="max-h-80 divide-y overflow-auto rounded-md border">
+                  {discoveryResults.slice(0, 20).map((result, index) => (
+                    <div key={`${text(result.place_id)}-${index}`} className="flex items-center justify-between gap-3 p-3 text-sm">
+                      <div>
+                        <p className="font-medium">{text(result.title)}</p>
+                        <p className="text-xs text-muted-foreground">Rank {number(result.rank_group) ?? index + 1} · {text(result.address)}</p>
+                      </div>
+                      <div className="flex gap-1">
+                        <Button size="sm" variant="outline" disabled={!locationTargetId || busy === "add-location"} onClick={() => addDiscoveredLocation(result)}>Add location</Button>
+                        <Button size="sm" variant="ghost" onClick={() => addDiscovered(result)}>New competitor</Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </CardContent>
       </Card>
 

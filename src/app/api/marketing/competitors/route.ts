@@ -110,10 +110,6 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const name = String(body.name ?? "").trim();
     if (!name) return badRequestResponse("Competitor name is required");
-    const count = await prisma.competitorBrand.count({
-      where: { companyId: user.companyId, isActive: true },
-    });
-    if (count >= 10) return badRequestResponse("You can track up to 10 competitors");
     const rawWebsiteUrl = String(body.websiteUrl ?? "").trim();
     const websiteUrl = normalizeWebsiteUrl(rawWebsiteUrl);
     if (rawWebsiteUrl && !websiteUrl) return badRequestResponse("Website URL must use http or https");
