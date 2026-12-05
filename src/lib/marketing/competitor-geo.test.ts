@@ -15,15 +15,15 @@ test("haversine distance is expressed in miles", () => {
   assert.ok(distance > 0.95 && distance < 1.05);
 });
 
-test("territory grid uses approximately one-mile spacing inside the hull", () => {
+test("territory grid uses approximately two-mile spacing inside the hull by default", () => {
   const grid = generateTerritoryGrid([
     { latitude: 40.35, longitude: -111.9 },
     { latitude: 40.35, longitude: -111.8 },
     { latitude: 40.45, longitude: -111.8 },
     { latitude: 40.45, longitude: -111.9 },
   ]);
-  assert.ok(grid.length > 25);
-  assert.ok(grid.length < 100);
+  assert.ok(grid.length > 8);
+  assert.ok(grid.length < 30);
 });
 
 test("distance curve reports observed top-three rates", () => {
@@ -50,7 +50,8 @@ test("placement simulation counts newly covered square-mile cells", () => {
     currentLocations: [],
     proposedLocation: { latitude: 40, longitude: -111 },
     curve,
+    spacingMiles: 2,
   });
   assert.equal(result.incrementalCovered, 1);
-  assert.equal(result.incrementalSquareMiles, 1);
+  assert.equal(result.incrementalSquareMiles, 4);
 });

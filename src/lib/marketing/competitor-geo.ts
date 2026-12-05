@@ -57,8 +57,8 @@ function pointInsidePolygon(point: GeoPoint, polygon: GeoPoint[]) {
   return inside;
 }
 
-/** Generates an approximately one-mile grid inside the territory hull. */
-export function generateTerritoryGrid(sourcePoints: GeoPoint[], spacingMiles = 1, cap = 2500) {
+/** Generates an approximately two-mile grid inside the territory hull by default. */
+export function generateTerritoryGrid(sourcePoints: GeoPoint[], spacingMiles = 2, cap = 2500) {
   if (!sourcePoints.length) return [];
   const hull = convexHull(sourcePoints);
   if (hull.length < 3) {
@@ -139,8 +139,10 @@ export function simulateIncrementalCoverage(input: {
   proposedLocation: GeoPoint;
   curve: ReturnType<typeof topThreeProbabilityByDistance>;
   threshold?: number;
+  spacingMiles?: number;
 }) {
   const threshold = input.threshold ?? 0.5;
+  const spacingMiles = input.spacingMiles ?? 1;
   let baselineCovered = 0;
   let proposedCovered = 0;
   let incrementalCovered = 0;
@@ -168,7 +170,7 @@ export function simulateIncrementalCoverage(input: {
     baselineCovered,
     proposedCovered,
     incrementalCovered,
-    incrementalSquareMiles: incrementalCovered,
+    incrementalSquareMiles: incrementalCovered * spacingMiles ** 2,
     meanProbabilityLift: input.grid.length ? totalProbabilityLift / input.grid.length : 0,
   };
 }

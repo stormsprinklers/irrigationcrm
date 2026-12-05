@@ -1160,13 +1160,15 @@ model CompetitorGeoSearchPoint {
   label           String?
   latitude        Float
   longitude       Float
+  spacingMiles    Float    @default(2)
+  active          Boolean  @default(true)
   territorySource String   @default("TRACKED_CITY")
   createdAt       DateTime @default(now())
 
   company  Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   rankings CompetitorLocalRanking[]
 
-  @@index([companyId])
+  @@index([companyId, active])
   @@map("geo_search_points")
 }
 

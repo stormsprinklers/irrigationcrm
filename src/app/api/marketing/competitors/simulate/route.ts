@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { simulateIncrementalCoverage } from "@/lib/marketing/competitor-geo";
-import { distanceRankingCurve, gridPoints } from "@/lib/marketing/competitor-grid";
+import {
+  COMPETITOR_GRID_SPACING_MILES,
+  distanceRankingCurve,
+  ensureTerritoryGrid,
+  gridPoints,
+} from "@/lib/marketing/competitor-grid";
 
 export async function POST(request: NextRequest) {
   try {
@@ -23,17 +28,19 @@ export async function POST(request: NextRequest) {
               Number.isFinite(location.latitude) && Number.isFinite(location.longitude)
           )
       : [];
+    await ensureTerritoryGrid(user.companyId);
     const [grid, curve] = await Promise.all([
       gridPoints(user.companyId),
       distanceRankingCurve(user.companyId),
     ]);
-    if (!grid.length) return badRequestResponse("Generate the one-mile territory grid first");
+    if (!grid.length) return badRequestResponse("Generate the two-mile territory grid first");
     return NextResponse.json(
       simulateIncrementalCoverage({
         grid,
         currentLocations,
         proposedLocation: { latitude, longitude },
         curve,
+        spacingMiles: COMPETITOR_GRID_SPACING_MILES,
       })
     );
   } catch {

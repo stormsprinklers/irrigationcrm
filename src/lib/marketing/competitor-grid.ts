@@ -10,6 +10,7 @@ import { UTAH_SERP_LOCATIONS } from "@/lib/local-seo/utah-locations";
 import { prisma } from "@/lib/prisma";
 
 type JsonObject = Record<string, unknown>;
+export const COMPETITOR_GRID_SPACING_MILES = 2;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const numberValue = (value: unknown) => {
   const parsed = Number(value);
@@ -54,24 +55,56 @@ export async function territorySourcePoints(companyId: string) {
 
 export async function previewTerritoryGrid(companyId: string) {
   const source = await territorySourcePoints(companyId);
-  const grid = generateTerritoryGrid(source.points, 1, 2500);
-  return { ...source, points: grid, pointCount: grid.length, capped: grid.length === 2500 };
+  const grid = generateTerritoryGrid(source.points, COMPETITOR_GRID_SPACING_MILES, 2500);
+  return {
+    ...source,
+    points: grid,
+    pointCount: grid.length,
+    spacingMiles: COMPETITOR_GRID_SPACING_MILES,
+    capped: grid.length === 2500,
+  };
 }
 
 export async function ensureTerritoryGrid(companyId: string) {
-  const existing = await prisma.competitorGeoSearchPoint.count({ where: { companyId } });
-  if (existing) return { created: 0, pointCount: existing };
   const preview = await previewTerritoryGrid(companyId);
   if (!preview.points.length) throw new Error("Add tracked SEO cities or service-area ZIPs first");
-  await prisma.competitorGeoSearchPoint.createMany({
-    data: preview.points.map((point) => ({
-      companyId,
-      latitude: point.latitude,
-      longitude: point.longitude,
-      territorySource: preview.territorySource,
-    })),
+  const existing = await prisma.competitorGeoSearchPoint.findMany({
+    where: { companyId, active: true },
+    select: { id: true, spacingMiles: true, territorySource: true },
   });
-  return { created: preview.points.length, pointCount: preview.points.length };
+  const territorySource = `${preview.territorySource}_2_MILE`;
+  const alreadyCurrent =
+    existing.length === preview.points.length &&
+    existing.every(
+      (point) =>
+        point.spacingMiles === COMPETITOR_GRID_SPACING_MILES &&
+        point.territorySource === territorySource
+    );
+  if (alreadyCurrent) {
+    return { created: 0, retired: 0, pointCount: existing.length, spacingMiles: 2 };
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.competitorGeoSearchPoint.updateMany({
+      where: { companyId, active: true },
+      data: { active: false },
+    });
+    await tx.competitorGeoSearchPoint.createMany({
+      data: preview.points.map((point) => ({
+        companyId,
+        latitude: point.latitude,
+        longitude: point.longitude,
+        spacingMiles: COMPETITOR_GRID_SPACING_MILES,
+        active: true,
+        territorySource,
+      })),
+    });
+  });
+  return {
+    created: preview.points.length,
+    retired: existing.length,
+    pointCount: preview.points.length,
+    spacingMiles: 2,
+  };
 }
 
 function flattenOrganicItems(items: JsonObject[]) {
@@ -105,16 +138,19 @@ export async function scanGridBatch(input: {
   offset?: number;
   limit?: number;
 }) {
+  await ensureTerritoryGrid(input.companyId);
   const limit = Math.max(1, Math.min(40, input.limit ?? 20));
   const offset = Math.max(0, input.offset ?? 0);
   const [points, totalPoints, competitors] = await Promise.all([
     prisma.competitorGeoSearchPoint.findMany({
-      where: { companyId: input.companyId },
+      where: { companyId: input.companyId, active: true },
       orderBy: { id: "asc" },
       skip: offset,
       take: limit,
     }),
-    prisma.competitorGeoSearchPoint.count({ where: { companyId: input.companyId } }),
+    prisma.competitorGeoSearchPoint.count({
+      where: { companyId: input.companyId, active: true },
+    }),
     prisma.competitorBrand.findMany({
       where: { companyId: input.companyId, isActive: true },
       include: { profiles: true },
@@ -256,7 +292,7 @@ export async function distanceRankingCurve(companyId: string) {
 
 export async function gridPoints(companyId: string): Promise<GeoPoint[]> {
   return prisma.competitorGeoSearchPoint.findMany({
-    where: { companyId },
+    where: { companyId, active: true },
     select: { latitude: true, longitude: true },
     orderBy: { id: "asc" },
   });

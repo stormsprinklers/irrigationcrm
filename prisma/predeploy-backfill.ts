@@ -1174,10 +1174,13 @@ async function ensureCompetitorAnalysisSchema() {
     `CREATE INDEX IF NOT EXISTS "competitor_audit_snapshots_competitorId_capturedAt_idx" ON "competitor_audit_snapshots"("competitorId", "capturedAt")`,
     `CREATE TABLE IF NOT EXISTS "geo_search_points" (
       "id" TEXT NOT NULL, "companyId" TEXT NOT NULL, "label" TEXT, "latitude" DOUBLE PRECISION NOT NULL,
-      "longitude" DOUBLE PRECISION NOT NULL, "territorySource" TEXT NOT NULL DEFAULT 'TRACKED_CITY',
+      "longitude" DOUBLE PRECISION NOT NULL, "spacingMiles" DOUBLE PRECISION NOT NULL DEFAULT 2,
+      "active" BOOLEAN NOT NULL DEFAULT true, "territorySource" TEXT NOT NULL DEFAULT 'TRACKED_CITY',
       "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT "geo_search_points_pkey" PRIMARY KEY ("id"))`,
-    `CREATE INDEX IF NOT EXISTS "geo_search_points_companyId_idx" ON "geo_search_points"("companyId")`,
+    `ALTER TABLE "geo_search_points" ADD COLUMN IF NOT EXISTS "spacingMiles" DOUBLE PRECISION NOT NULL DEFAULT 2`,
+    `ALTER TABLE "geo_search_points" ADD COLUMN IF NOT EXISTS "active" BOOLEAN NOT NULL DEFAULT true`,
+    `CREATE INDEX IF NOT EXISTS "geo_search_points_companyId_active_idx" ON "geo_search_points"("companyId", "active")`,
     `CREATE TABLE IF NOT EXISTS "local_search_runs" (
       "id" TEXT NOT NULL, "companyId" TEXT NOT NULL, "keyword" TEXT NOT NULL, "surface" TEXT NOT NULL DEFAULT 'MAPS',
       "device" TEXT NOT NULL DEFAULT 'mobile', "zoom" INTEGER NOT NULL DEFAULT 15, "status" TEXT NOT NULL DEFAULT 'PENDING',

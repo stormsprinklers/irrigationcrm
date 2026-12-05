@@ -28,7 +28,7 @@ function normalizeWebsiteUrl(value: unknown) {
 export async function GET() {
   try {
     const user = await requireSessionUser();
-    const [competitors, gridCount, territory, curve, recentRuns] = await Promise.all([
+    const [competitors, savedGridPoints, territory, curve, recentRuns] = await Promise.all([
       prisma.competitorBrand.findMany({
         where: { companyId: user.companyId, isActive: true },
         include: {
@@ -44,7 +44,10 @@ export async function GET() {
         },
         orderBy: { createdAt: "asc" },
       }),
-      prisma.competitorGeoSearchPoint.count({ where: { companyId: user.companyId } }),
+      prisma.competitorGeoSearchPoint.findMany({
+        where: { companyId: user.companyId, active: true },
+        select: { spacingMiles: true, territorySource: true },
+      }),
       previewTerritoryGrid(user.companyId),
       distanceRankingCurve(user.companyId),
       prisma.competitorLocalSearchRun.findMany({
@@ -59,12 +62,20 @@ export async function GET() {
       curve,
       recentRuns,
       grid: {
-        savedPointCount: gridCount,
+        savedPointCount: savedGridPoints.length,
         previewPointCount: territory.pointCount,
         trackedCities: territory.trackedCities,
         serviceAreaZips: territory.serviceAreaZips,
         resolvedZips: territory.resolvedZips,
         territorySource: territory.territorySource,
+        spacingMiles: territory.spacingMiles,
+        needsRegeneration:
+          savedGridPoints.length !== territory.pointCount ||
+          savedGridPoints.some(
+            (point) =>
+              point.spacingMiles !== territory.spacingMiles ||
+              !point.territorySource.endsWith("_2_MILE")
+          ),
         capped: territory.capped,
       },
     });
@@ -82,7 +93,7 @@ export async function POST(request: NextRequest) {
     const count = await prisma.competitorBrand.count({
       where: { companyId: user.companyId, isActive: true },
     });
-    if (count >= 5) return badRequestResponse("You can track up to 5 competitors");
+    if (count >= 10) return badRequestResponse("You can track up to 10 competitors");
     const rawWebsiteUrl = String(body.websiteUrl ?? "").trim();
     const websiteUrl = normalizeWebsiteUrl(rawWebsiteUrl);
     if (rawWebsiteUrl && !websiteUrl) return badRequestResponse("Website URL must use http or https");

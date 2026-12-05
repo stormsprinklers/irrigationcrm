@@ -100,6 +100,8 @@ type DashboardData = {
     serviceAreaZips: number;
     resolvedZips: number;
     territorySource: string;
+    spacingMiles: number;
+    needsRegeneration: boolean;
     capped: boolean;
   };
 };
@@ -222,7 +224,7 @@ export function CompetitorAnalysisDashboard() {
       const payload = await request("grid", "/api/marketing/competitors/grid", { method: "POST" });
       await load();
       await loadGridPreview();
-      toast.success(`${payload.pointCount} one-mile search points ready`);
+      toast.success(`${payload.pointCount} two-mile search points ready`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to generate grid");
     }
@@ -323,16 +325,16 @@ export function CompetitorAnalysisDashboard() {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
-          <CardHeader><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" />Tracked competitors</CardTitle><CardDescription>Add up to five brands. A brand may have multiple GBP locations.</CardDescription></CardHeader>
+          <CardHeader><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" />Tracked competitors</CardTitle><CardDescription>Add up to ten brands. A brand may have multiple GBP locations.</CardDescription></CardHeader>
           <CardContent>
             <form onSubmit={addCompetitor} className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
               <Input required placeholder="Competitor name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               <Input placeholder="Website URL" value={form.websiteUrl} onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })} />
               <Input placeholder="Google Place ID" value={form.placeId} onChange={(e) => setForm({ ...form, placeId: e.target.value })} />
               <Input inputMode="decimal" placeholder="Latitude (optional)" value={form.latitude} onChange={(e) => setForm({ ...form, latitude: e.target.value })} />
-              <div className="flex gap-2"><Input inputMode="decimal" placeholder="Longitude" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} /><Button disabled={busy === "add" || data.competitors.length >= 5} type="submit"><Plus className="mr-1 h-4 w-4" />Add</Button></div>
+              <div className="flex gap-2"><Input inputMode="decimal" placeholder="Longitude" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} /><Button disabled={busy === "add" || data.competitors.length >= 10} type="submit"><Plus className="mr-1 h-4 w-4" />Add</Button></div>
             </form>
-            <p className="mt-3 text-xs text-muted-foreground">{data.competitors.length} of 5 competitor slots used. Place ID gives the most reliable profile match.</p>
+            <p className="mt-3 text-xs text-muted-foreground">{data.competitors.length} of 10 competitor slots used. Place ID gives the most reliable profile match.</p>
           </CardContent>
         </Card>
 
@@ -368,7 +370,7 @@ export function CompetitorAnalysisDashboard() {
           <CardContent className="space-y-4">
             <div className="grid gap-2 sm:grid-cols-4"><Input value={discovery.keyword} onChange={(e) => setDiscovery({ ...discovery, keyword: e.target.value })} className="sm:col-span-2" /><Input value={discovery.latitude} onChange={(e) => setDiscovery({ ...discovery, latitude: e.target.value })} placeholder="Latitude" /><Input value={discovery.longitude} onChange={(e) => setDiscovery({ ...discovery, longitude: e.target.value })} placeholder="Longitude" /></div>
             <Button variant="outline" disabled={!data.configured || busy === "discover"} onClick={discover}>{busy === "discover" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Radar className="mr-2 h-4 w-4" />}Discover competitors</Button>
-            {discoveryResults.length ? <div className="max-h-80 divide-y overflow-auto rounded-md border">{discoveryResults.slice(0, 20).map((result, index) => <div key={`${text(result.place_id)}-${index}`} className="flex items-center justify-between gap-3 p-3 text-sm"><div><p className="font-medium">{text(result.title)}</p><p className="text-xs text-muted-foreground">Rank {number(result.rank_group) ?? index + 1} · {text(result.address)}</p></div><Button size="sm" variant="ghost" disabled={data.competitors.length >= 5} onClick={() => addDiscovered(result)}>Use</Button></div>)}</div> : null}
+            {discoveryResults.length ? <div className="max-h-80 divide-y overflow-auto rounded-md border">{discoveryResults.slice(0, 20).map((result, index) => <div key={`${text(result.place_id)}-${index}`} className="flex items-center justify-between gap-3 p-3 text-sm"><div><p className="font-medium">{text(result.title)}</p><p className="text-xs text-muted-foreground">Rank {number(result.rank_group) ?? index + 1} · {text(result.address)}</p></div><Button size="sm" variant="ghost" disabled={data.competitors.length >= 10} onClick={() => addDiscovered(result)}>Use</Button></div>)}</div> : null}
           </CardContent>
         </Card>
 
@@ -379,9 +381,9 @@ export function CompetitorAnalysisDashboard() {
       </div>
 
       <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><Map className="h-5 w-5" />GBP location placement simulator</CardTitle><CardDescription>One-mile grid across service-area ZIP centers and tracked cities. Each paid scan is capped at 20 points per click and records the exact API cost.</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><Map className="h-5 w-5" />GBP location placement simulator</CardTitle><CardDescription>Two-mile grid across service-area ZIP centers and tracked cities. Each paid scan is capped at 20 points per click and records the exact API cost.</CardDescription></CardHeader>
         <CardContent className="space-y-5">
-          <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy === "map"} onClick={loadGridPreview}>Preview grid</Button><Button variant="outline" disabled={busy === "grid" || data.grid.savedPointCount > 0} onClick={generateGrid}>{data.grid.savedPointCount ? "Grid saved" : "Generate fixed grid"}</Button></div>
+          <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy === "map"} onClick={loadGridPreview}>Preview grid</Button><Button variant="outline" disabled={busy === "grid" || (!data.grid.needsRegeneration && data.grid.savedPointCount > 0)} onClick={generateGrid}>{data.grid.needsRegeneration && data.grid.savedPointCount ? "Switch to two-mile grid" : data.grid.savedPointCount ? "Two-mile grid saved" : "Generate two-mile grid"}</Button></div>
           {data.grid.capped ? <p className="text-xs text-amber-700">The preview reached the 2,500-point safety cap. Narrow the tracked territory before scanning every point.</p> : null}
           <div className="grid gap-3 lg:grid-cols-[1fr_170px_160px_auto]"><Input value={keyword} onChange={(e) => setKeyword(e.target.value)} /><select className={nativeSelectClassName} value={surface} onChange={(e) => setSurface(e.target.value as "MAPS" | "ORGANIC")}><option value="MAPS">Google Maps</option><option value="ORGANIC">Google Organic</option></select><Input type="number" min={0} value={scanOffset} onChange={(e) => setScanOffset(Number(e.target.value) || 0)} aria-label="Scan offset" /><Button disabled={!data.configured || !data.grid.savedPointCount || busy === "scan"} onClick={scanBatch}>{busy === "scan" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Scan next 20</Button></div>
           {gridPoints.length ? <CompetitorGridMap points={gridPoints} competitorLocations={competitorLocations} proposedLocation={proposed} /> : null}

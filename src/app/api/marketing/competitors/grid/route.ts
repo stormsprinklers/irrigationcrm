@@ -13,6 +13,7 @@ export async function GET() {
       serviceAreaZips: preview.serviceAreaZips,
       resolvedZips: preview.resolvedZips,
       territorySource: preview.territorySource,
+      spacingMiles: preview.spacingMiles,
       capped: preview.capped,
     });
   } catch {
