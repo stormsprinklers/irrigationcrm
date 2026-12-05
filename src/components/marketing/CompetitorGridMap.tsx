@@ -224,10 +224,11 @@ export function CompetitorGridMap({
 
   return (
     <div
-      ref={containerRef}
       className={`h-[360px] w-full overflow-hidden rounded-lg border sm:h-[460px] ${
-        interactionMode && interactionMode !== "select" ? "cursor-crosshair" : ""
+        interactionMode && interactionMode !== "select" ? "[&_.leaflet-grab]:cursor-crosshair" : ""
       }`}
-    />
+    >
+      <div ref={containerRef} className="h-full w-full" />
+    </div>
   );
 }
