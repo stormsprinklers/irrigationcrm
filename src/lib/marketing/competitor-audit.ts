@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import {
   fetchBacklinkSummary,
+  fetchBacklinkDetails,
   fetchBusinessInfo,
   fetchMapsSerp,
   fetchOrganicSerp,
@@ -205,11 +206,12 @@ async function resolveCompetitorBusiness(input: {
 export async function runCompetitorAudit(companyId: string, competitorId: string) {
   const competitor = await prisma.competitorBrand.findFirst({
     where: { id: competitorId, companyId },
-    include: { profiles: { orderBy: { isPrimary: "desc" }, take: 1 } },
+    include: { profiles: { orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }] } },
   });
   if (!competitor) throw new Error("Competitor not found");
 
-  const profile = competitor.profiles[0];
+  const profiles = competitor.profiles;
+  const profile = profiles[0];
   const cities = await prisma.localSeoTargetCity.findMany({
     where: { companyId },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
@@ -226,18 +228,34 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
       : []),
     ...cities.map((target) => ({ latitude: target.latitude, longitude: target.longitude })),
   ];
-  const [businessSettled, sitemapSettled, backlinkSettled, organicSettled] =
+  const businessPromise = (
+    profiles.length
+      ? Promise.all(
+          profiles.map(async (savedProfile) => ({
+            ...(await resolveCompetitorBusiness({
+              name: competitor.name,
+              domain,
+              placeId: savedProfile.placeId,
+              cid: savedProfile.cid,
+              searchPoints,
+              locationName: city?.canonicalName ?? "Utah,United States",
+            })),
+            existingProfileId: savedProfile.id,
+          }))
+        )
+      : resolveCompetitorBusiness({
+          name: competitor.name,
+          domain,
+          searchPoints,
+          locationName: city?.canonicalName ?? "Utah,United States",
+        }).then((resolution) => [{ ...resolution, existingProfileId: null }])
+  );
+  const [businessSettled, sitemapSettled, backlinkSettled, backlinkDetailsSettled, organicSettled] =
     await Promise.allSettled([
-      resolveCompetitorBusiness({
-        name: competitor.name,
-        domain,
-        placeId: profile?.placeId,
-        cid: profile?.cid,
-        searchPoints,
-        locationName: city?.canonicalName ?? "Utah,United States",
-      }),
+      businessPromise,
       fetchSitemapPages({ websiteUrl, maxUrls: 400 }),
       domain ? fetchBacklinkSummary(domain) : Promise.resolve(null),
+      domain ? fetchBacklinkDetails(domain) : Promise.resolve(null),
       city
         ? fetchOrganicSerp({
             keyword: competitor.name,
@@ -248,11 +266,15 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
         : Promise.resolve(null),
     ]);
 
-  const businessResolution = businessSettled.status === "fulfilled" ? businessSettled.value : null;
+  const businessResolutions = businessSettled.status === "fulfilled" ? businessSettled.value : [];
+  const businessResolution = businessResolutions[0] ?? null;
   const business = businessResolution?.business ?? null;
   const sitemap = sitemapSettled.status === "fulfilled" ? sitemapSettled.value : null;
   const backlinkResponse = backlinkSettled.status === "fulfilled" ? backlinkSettled.value : null;
   const backlinkResult = backlinkResponse ? firstTaskResult(backlinkResponse) : null;
+  const backlinkDetailsResponse =
+    backlinkDetailsSettled.status === "fulfilled" ? backlinkDetailsSettled.value : null;
+  const backlinkDetails = backlinkDetailsResponse ? resultItems(backlinkDetailsResponse) : [];
   const organicResponse = organicSettled.status === "fulfilled" ? organicSettled.value : null;
   let reviewTaskResponse: Awaited<ReturnType<typeof postReviewTask>> | null = null;
   let reviewTaskError: string | null = null;
@@ -268,74 +290,88 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
     }
   }
   const reviewTaskId = reviewTaskResponse?.tasks?.[0]?.id ?? null;
-  const businessCost = businessResolution
-    ? [businessResolution.detailResponse, ...businessResolution.discoveryResponses]
+  const businessCost = businessResolutions.length
+    ? businessResolutions
+        .flatMap((resolution) => [resolution.detailResponse, ...resolution.discoveryResponses])
         .filter(Boolean)
         .reduce((sum, response) => sum + responseCost(response!), 0)
     : 0;
-  const totalCost = [backlinkResponse, organicResponse, reviewTaskResponse]
+  const totalCost = [backlinkResponse, backlinkDetailsResponse, organicResponse, reviewTaskResponse]
     .filter(Boolean)
     .reduce((sum, response) => sum + responseCost(response!), businessCost);
 
-  let savedProfile = profile ?? null;
-  if (business) {
+  for (const [index, resolution] of businessResolutions.entries()) {
+    const resolvedBusiness = resolution.business;
+    const existingProfile = resolution.existingProfileId
+      ? profiles.find((candidate) => candidate.id === resolution.existingProfileId)
+      : undefined;
     const resolvedDomain =
-      normalizeDomain(stringValue(business.domain)) ??
-      normalizeDomain(stringValue(business.url)) ??
+      normalizeDomain(stringValue(resolvedBusiness.domain)) ??
+      normalizeDomain(stringValue(resolvedBusiness.url)) ??
       domain;
     const data = {
-      title: stringValue(business.title) ?? competitor.name,
-      placeId: stringValue(business.place_id) ?? profile?.placeId ?? null,
-      cid: stringValue(business.cid) ?? profile?.cid ?? null,
-      address: stringValue(business.address),
-      latitude: numberValue(business.latitude),
-      longitude: numberValue(business.longitude),
+      title: stringValue(resolvedBusiness.title) ?? competitor.name,
+      placeId: stringValue(resolvedBusiness.place_id) ?? existingProfile?.placeId ?? null,
+      cid: stringValue(resolvedBusiness.cid) ?? existingProfile?.cid ?? null,
+      address: stringValue(resolvedBusiness.address),
+      latitude: numberValue(resolvedBusiness.latitude),
+      longitude: numberValue(resolvedBusiness.longitude),
       primaryCategory:
-        stringValue(objectValue(business.category)?.title) ?? stringValue(business.category),
-      additionalCategories: business.additional_categories
-        ? json(business.additional_categories)
+        stringValue(objectValue(resolvedBusiness.category)?.title) ??
+        stringValue(resolvedBusiness.category),
+      additionalCategories: resolvedBusiness.additional_categories
+        ? json(resolvedBusiness.additional_categories)
         : Prisma.JsonNull,
-      phone: stringValue(business.phone),
-      websiteUrl: stringValue(business.url) ?? websiteUrl,
+      phone: stringValue(resolvedBusiness.phone),
+      websiteUrl: stringValue(resolvedBusiness.url) ?? websiteUrl,
       domain: resolvedDomain,
     };
-    savedProfile = profile
-      ? await prisma.competitorGbpProfile.update({ where: { id: profile.id }, data })
+    const savedProfile = existingProfile
+      ? await prisma.competitorGbpProfile.update({ where: { id: existingProfile.id }, data })
       : await prisma.competitorGbpProfile.create({
-          data: { competitorId, isPrimary: true, ...data },
+          data: { competitorId, isPrimary: index === 0, ...data },
         });
 
-    const ratings = ratingFields(business);
+    const ratings = ratingFields(resolvedBusiness);
     await prisma.competitorGbpProfileSnapshot.create({
       data: {
         profileId: savedProfile.id,
         ...ratings,
-        ratingDistribution: business.rating_distribution
-          ? json(business.rating_distribution)
+        ratingDistribution: resolvedBusiness.rating_distribution
+          ? json(resolvedBusiness.rating_distribution)
           : Prisma.JsonNull,
-        placeTopics: business.place_topics ? json(business.place_topics) : Prisma.JsonNull,
-        workHours: business.work_hours ? json(business.work_hours) : Prisma.JsonNull,
-        totalPhotos: numberValue(business.total_photos),
-        description: stringValue(business.description),
-        isClaimed: typeof business.is_claimed === "boolean" ? business.is_claimed : null,
-        attributes: business.attributes ? json(business.attributes) : Prisma.JsonNull,
-        localBusinessLinks: business.local_business_links
-          ? json(business.local_business_links)
+        placeTopics: resolvedBusiness.place_topics
+          ? json(resolvedBusiness.place_topics)
           : Prisma.JsonNull,
-        rawJson: json(business),
+        workHours: resolvedBusiness.work_hours ? json(resolvedBusiness.work_hours) : Prisma.JsonNull,
+        totalPhotos: numberValue(resolvedBusiness.total_photos),
+        description: stringValue(resolvedBusiness.description),
+        isClaimed:
+          typeof resolvedBusiness.is_claimed === "boolean" ? resolvedBusiness.is_claimed : null,
+        attributes: resolvedBusiness.attributes ? json(resolvedBusiness.attributes) : Prisma.JsonNull,
+        localBusinessLinks: resolvedBusiness.local_business_links
+          ? json(resolvedBusiness.local_business_links)
+          : Prisma.JsonNull,
+        rawJson: json(resolvedBusiness),
       },
     });
-    const services = serviceRows(business.services);
+    const services = serviceRows(resolvedBusiness.services);
+    await prisma.competitorGbpService.deleteMany({ where: { profileId: savedProfile.id } });
     if (services.length) {
       await prisma.competitorGbpService.createMany({
-        data: services.map((service) => ({ profileId: savedProfile!.id, ...service })),
+        data: services.map((service) => ({ profileId: savedProfile.id, ...service })),
       });
     }
+  }
+  if (business) {
     await prisma.competitorBrand.update({
       where: { id: competitorId },
       data: {
         websiteUrl: websiteUrl ?? stringValue(business.url),
-        domain: resolvedDomain,
+        domain:
+          normalizeDomain(stringValue(business.domain)) ??
+          normalizeDomain(stringValue(business.url)) ??
+          domain,
       },
     });
   }
@@ -352,16 +388,26 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
         referringSubnets: numberValue(backlinkResult.referring_subnets),
         brokenBacklinks: numberValue(backlinkResult.broken_backlinks),
         brokenPages: numberValue(backlinkResult.broken_pages),
-        rawJson: json(backlinkResult),
+        rawJson: json({ ...backlinkResult, sampleBacklinks: backlinkDetails }),
       },
     });
   }
 
-  const failures = [businessSettled, sitemapSettled, backlinkSettled, organicSettled]
+  const failures = [
+    businessSettled,
+    sitemapSettled,
+    backlinkSettled,
+    backlinkDetailsSettled,
+    organicSettled,
+  ]
     .filter((result) => result.status === "rejected")
     .map((result) => (result as PromiseRejectedResult).reason)
     .map((reason) => (reason instanceof Error ? reason.message : String(reason)));
-  if (businessResolution?.detailError) failures.push(businessResolution.detailError);
+  failures.push(
+    ...businessResolutions
+      .map((resolution) => resolution.detailError)
+      .filter((message): message is string => Boolean(message))
+  );
   if (reviewTaskError) failures.push(reviewTaskError);
   return prisma.competitorAuditSnapshot.create({
     data: {

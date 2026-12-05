@@ -142,9 +142,13 @@ export async function fetchMapsSerp(input: {
   searchPlaces?: boolean;
   searchThisArea?: boolean;
 }) {
+  const zoom = input.zoom ?? 15;
+  const mapsUrl = `https://www.google.com/maps/search/${encodeURIComponent(input.keyword)}/@${input.latitude.toFixed(7)},${input.longitude.toFixed(7)},${zoom}z?hl=en`;
   return dataForSeoPost("/v3/serp/google/maps/live/advanced", {
-    keyword: input.keyword,
-    location_coordinate: `${input.latitude.toFixed(7)},${input.longitude.toFixed(7)},${input.zoom ?? 15}z`,
+    // DataForSEO documents location_coordinate for this endpoint, but some live
+    // accounts reject it as an invalid field. A direct Maps search URL preserves
+    // the exact coordinate and zoom without relying on that request field.
+    url: mapsUrl,
     language_code: "en",
     device: "mobile",
     os: "android",
@@ -176,6 +180,18 @@ export async function fetchBacklinkSummary(domain: string) {
     include_subdomains: true,
     backlinks_status_type: "all",
     internal_list_limit: 10,
+  });
+}
+
+export async function fetchBacklinkDetails(domain: string, limit = 50) {
+  return dataForSeoPost("/v3/backlinks/backlinks/live", {
+    target: domain.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/$/, ""),
+    include_subdomains: true,
+    exclude_internal_backlinks: true,
+    backlinks_status_type: "all",
+    mode: "one_per_domain",
+    order_by: ["domain_from_rank,desc", "page_from_rank,desc"],
+    limit,
   });
 }
 
