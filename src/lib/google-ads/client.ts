@@ -455,7 +455,7 @@ export async function saveGoogleAdsCustomer(
   }
 }
 
-async function getSelectedGoogleAdsAccount(companyId: string) {
+export async function getSelectedGoogleAdsAccount(companyId: string) {
   const company = await prisma.company.findUnique({
     where: { id: companyId },
     select: {

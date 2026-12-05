@@ -83,11 +83,14 @@ function formatGscDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
-function dateRange(days: number) {
+export type SearchConsoleDateRange = { startDate: string; endDate: string };
+
+function dateRange(input: number | SearchConsoleDateRange) {
+  if (typeof input !== "number") return input;
   const end = new Date();
   end.setUTCHours(0, 0, 0, 0);
   const start = new Date(end);
-  start.setUTCDate(start.getUTCDate() - Math.max(1, days - 1));
+  start.setUTCDate(start.getUTCDate() - Math.max(1, input - 1));
   return {
     startDate: formatGscDate(start),
     endDate: formatGscDate(end),
@@ -523,7 +526,7 @@ export async function getSearchConsoleIndexCoverage(
 
 export async function getSearchConsoleDashboard(
   companyId: string,
-  days = 30
+  range: number | SearchConsoleDateRange = 30
 ): Promise<GscDashboardData> {
   const company = await prisma.company.findUnique({
     where: { id: companyId },
@@ -536,7 +539,7 @@ export async function getSearchConsoleDashboard(
   }
 
   const accessToken = await getSearchConsoleAccessToken(companyId);
-  const { startDate, endDate } = dateRange(days);
+  const { startDate, endDate } = dateRange(range);
 
   const [pages, pagesWithImpressions, queries, sitemaps, dailyResult, dailyPages] = await Promise.all([
     fetchPages(accessToken, siteUrl, startDate, endDate, 50),

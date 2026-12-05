@@ -5,6 +5,7 @@ import { SearchConsolePanel } from "@/components/marketing/SearchConsolePanel";
 import { SeoRecommendationsPanel } from "@/components/marketing/SeoRecommendationsPanel";
 import { SerpRankingPanel } from "@/components/marketing/SerpRankingPanel";
 import { WebsiteAnalyticsPanel } from "@/components/marketing/WebsiteAnalyticsPanel";
+import { MarketingPdfExport } from "@/components/marketing/MarketingPdfExport";
 
 export default function MarketingSeoPage() {
   return (
@@ -13,6 +14,7 @@ export default function MarketingSeoPage() {
         breadcrumb={["Marketing", "SEO"]}
         title="SEO"
         subtitle="Organic search visibility, rankings, and site health."
+        actions={<MarketingPdfExport kind="seo" defaultDays={30} />}
       />
 
       <div className="mb-8 grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">

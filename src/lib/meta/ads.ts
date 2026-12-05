@@ -1,6 +1,7 @@
 import type { AdsDateRange } from "@/lib/marketing/ads-date-range";
 import { metaInsightsField } from "@/lib/marketing/ads-date-range";
 import { prisma } from "@/lib/prisma";
+import type { AdsExportMetricRow, AdsMonthlyRow } from "@/lib/marketing/ads-platform-export";
 
 const GRAPH_VERSION = "v21.0";
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
@@ -191,6 +192,134 @@ function countLeadActions(actions: Array<{ action_type?: string; value?: string 
     if (!action.action_type || !leadTypes.has(action.action_type)) return sum;
     return sum + Number(action.value ?? 0);
   }, 0);
+}
+
+function effectiveMetaRange(range: AdsDateRange) {
+  if (!range.isAllTime) return { since: range.startDate, until: range.endDate };
+  const end = new Date(`${range.endDate}T00:00:00.000Z`);
+  const start = new Date(end);
+  start.setUTCMonth(start.getUTCMonth() - 37);
+  return { since: start.toISOString().slice(0, 10), until: range.endDate };
+}
+
+export type MetaAdsDetailedExport = {
+  accountName: string;
+  campaigns: AdsExportMetricRow[];
+  monthlyCampaigns: AdsMonthlyRow[];
+};
+
+/** Full campaign inventory plus monthly Meta performance, including paused campaigns. */
+export async function getMetaAdsDetailedExport(
+  companyId: string,
+  range: AdsDateRange
+): Promise<MetaAdsDetailedExport> {
+  const company = await prisma.company.findUnique({
+    where: { id: companyId },
+    select: { metaAdAccountId: true, metaAdAccountName: true },
+  });
+  if (!company?.metaAdAccountId) throw new MetaAdsApiError("Select a Meta ad account", 400);
+  const { token } = await getMetaAdsAccessToken(companyId);
+  const actId = company.metaAdAccountId.replace(/^act_/, "");
+  const dates = effectiveMetaRange(range);
+
+  type CampaignApiRow = {
+    id?: string;
+    name?: string;
+    status?: string;
+    objective?: string;
+    insights?: { data?: Array<{
+      spend?: string;
+      impressions?: string;
+      clicks?: string;
+      actions?: Array<{ action_type?: string; value?: string }>;
+      action_values?: Array<{ action_type?: string; value?: string }>;
+    }> };
+  };
+  const campaignRows: CampaignApiRow[] = [];
+  let campaignPath: string | null = `/act_${actId}/campaigns`;
+  let campaignParams: Record<string, string> = {
+    fields: `id,name,status,objective,insights.time_range({'since':'${dates.since}','until':'${dates.until}'}){spend,impressions,clicks,actions,action_values}`,
+    limit: "500",
+  };
+  while (campaignPath) {
+    const page: { data?: CampaignApiRow[]; paging?: { next?: string } } = await graphGet(
+      campaignPath,
+      token,
+      campaignParams
+    );
+    campaignRows.push(...(page.data ?? []));
+    campaignPath = page.paging?.next ?? null;
+    campaignParams = {};
+  }
+
+  type MonthlyApiRow = {
+    campaign_id?: string;
+    campaign_name?: string;
+    date_start?: string;
+    date_stop?: string;
+    spend?: string;
+    impressions?: string;
+    clicks?: string;
+    actions?: Array<{ action_type?: string; value?: string }>;
+    action_values?: Array<{ action_type?: string; value?: string }>;
+  };
+  const monthlyRows: MonthlyApiRow[] = [];
+  let monthlyPath: string | null = `/act_${actId}/insights`;
+  let monthlyParams: Record<string, string> = {
+    fields: "campaign_id,campaign_name,date_start,date_stop,spend,impressions,clicks,actions,action_values",
+    level: "campaign",
+    time_range: JSON.stringify(dates),
+    time_increment: "monthly",
+    limit: "500",
+  };
+  while (monthlyPath) {
+    const page: { data?: MonthlyApiRow[]; paging?: { next?: string } } = await graphGet(
+      monthlyPath,
+      token,
+      monthlyParams
+    );
+    monthlyRows.push(...(page.data ?? []));
+    monthlyPath = page.paging?.next ?? null;
+    monthlyParams = {};
+  }
+
+  const campaignStatus = new Map(campaignRows.map((row) => [row.id ?? "", row.status ?? "UNKNOWN"]));
+  const conversionValue = (rows: Array<{ action_type?: string; value?: string }> | undefined) =>
+    (rows ?? []).reduce((sum, row) => sum + Number(row.value ?? 0), 0);
+  return {
+    accountName: company.metaAdAccountName ?? actId,
+    campaigns: campaignRows.map((row) => {
+      const insight = row.insights?.data?.[0];
+      return {
+        platform: "Meta Ads",
+        campaignId: row.id ?? "",
+        campaign: row.name ?? "Untitled campaign",
+        status: row.status ?? "UNKNOWN",
+        label: row.name ?? "Untitled campaign",
+        secondary: row.objective ?? "",
+        impressions: Number(insight?.impressions ?? 0),
+        clicks: Number(insight?.clicks ?? 0),
+        cost: Number(insight?.spend ?? 0),
+        conversions: countLeadActions(insight?.actions),
+        conversionValue: conversionValue(insight?.action_values),
+        searchImpressionShare: null,
+      };
+    }),
+    monthlyCampaigns: monthlyRows.map((row) => ({
+      platform: "Meta Ads",
+      campaignId: row.campaign_id ?? "",
+      campaign: row.campaign_name ?? "Untitled campaign",
+      status: campaignStatus.get(row.campaign_id ?? "") ?? "UNKNOWN",
+      label: row.campaign_name ?? "Untitled campaign",
+      month: row.date_start?.slice(0, 7) ?? "Unknown month",
+      impressions: Number(row.impressions ?? 0),
+      clicks: Number(row.clicks ?? 0),
+      cost: Number(row.spend ?? 0),
+      conversions: countLeadActions(row.actions),
+      conversionValue: conversionValue(row.action_values),
+      searchImpressionShare: null,
+    })),
+  };
 }
 
 export async function getMetaAdsSummary(

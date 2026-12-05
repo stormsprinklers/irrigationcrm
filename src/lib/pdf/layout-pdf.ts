@@ -70,10 +70,18 @@ function rgb(hex: string | null | undefined) {
 
 type PageContent = { ops: string[]; images: JpegImage[]; links: Array<{url: string; y: number; width: number}> };
 
+export type PdfMetric = { label: string; value: string; hint?: string };
+export type PdfTableColumn = {
+  label: string;
+  width?: number;
+  align?: "left" | "right";
+};
+
 export class SimplePdf {
   private pages: PageContent[] = [{ ops: [], images: [], links: [] }];
   private y = PAGE_H - MARGIN;
   private readonly color: { r: number; g: number; b: number };
+  private footerText: string | null = null;
 
   constructor(brandHex?: string | null) {
     this.color = rgb(brandHex);
@@ -89,7 +97,15 @@ export class SimplePdf {
   }
 
   private ensure(height: number) {
-    if (this.y - height < MARGIN) this.newPage();
+    if (this.y - height < MARGIN) {
+      this.newPage();
+      return true;
+    }
+    return false;
+  }
+
+  setFooter(text: string) {
+    this.footerText = ascii(text).slice(0, 78);
   }
 
   addHeading(text: string) {
@@ -180,6 +196,137 @@ export class SimplePdf {
     this.y -= 14;
   }
 
+  addSpacer(height = 8) {
+    this.ensure(height);
+    this.y -= height;
+  }
+
+  addMetricGrid(metrics: PdfMetric[], columns = 2) {
+    const count = Math.max(1, Math.min(3, Math.floor(columns)));
+    const gap = 10;
+    const available = PAGE_W - MARGIN * 2;
+    const width = (available - gap * (count - 1)) / count;
+    const rowHeight = 54;
+
+    for (let index = 0; index < metrics.length; index += count) {
+      this.ensure(rowHeight + 6);
+      const row = metrics.slice(index, index + count);
+      row.forEach((metric, columnIndex) => {
+        const x = MARGIN + columnIndex * (width + gap);
+        const y = this.y - rowHeight;
+        this.page().ops.push(
+          "0.965 0.972 0.980 rg",
+          `${x.toFixed(2)} ${y.toFixed(2)} ${width.toFixed(2)} ${rowHeight} re f`,
+          "BT",
+          "/F1 8 Tf",
+          "0.35 0.4 0.45 rg",
+          `1 0 0 1 ${(x + 10).toFixed(2)} ${(this.y - 15).toFixed(2)} Tm`,
+          `(${pdfEscape(metric.label.slice(0, 34))}) Tj`,
+          "ET",
+          "BT",
+          "/F2 15 Tf",
+          `${this.color.r.toFixed(3)} ${this.color.g.toFixed(3)} ${this.color.b.toFixed(3)} rg`,
+          `1 0 0 1 ${(x + 10).toFixed(2)} ${(this.y - 34).toFixed(2)} Tm`,
+          `(${pdfEscape(metric.value.slice(0, 24))}) Tj`,
+          "ET"
+        );
+        if (metric.hint) {
+          this.page().ops.push(
+            "BT",
+            "/F1 7 Tf",
+            "0.45 0.48 0.53 rg",
+            `1 0 0 1 ${(x + 10).toFixed(2)} ${(this.y - 47).toFixed(2)} Tm`,
+            `(${pdfEscape(metric.hint.slice(0, 42))}) Tj`,
+            "ET"
+          );
+        }
+      });
+      this.y -= rowHeight + 6;
+    }
+  }
+
+  addTable(columns: PdfTableColumn[], rows: string[][]) {
+    if (!columns.length) return;
+    const available = PAGE_W - MARGIN * 2;
+    const totalWeight = columns.reduce((sum, column) => sum + (column.width ?? 1), 0);
+    const widths = columns.map((column) => available * ((column.width ?? 1) / totalWeight));
+    const headerHeight = 23;
+
+    const drawHeader = () => {
+      this.ensure(headerHeight);
+      const y = this.y - headerHeight;
+      this.page().ops.push(
+        `${this.color.r.toFixed(3)} ${this.color.g.toFixed(3)} ${this.color.b.toFixed(3)} rg`,
+        `${MARGIN} ${y.toFixed(2)} ${available} ${headerHeight} re f`
+      );
+      let x = MARGIN;
+      columns.forEach((column, index) => {
+        const label = column.label.slice(0, Math.max(1, Math.floor(widths[index]! / 5)));
+        this.page().ops.push(
+          "BT",
+          "/F2 8 Tf",
+          "1 1 1 rg",
+          `1 0 0 1 ${(x + 6).toFixed(2)} ${(this.y - 15).toFixed(2)} Tm`,
+          `(${pdfEscape(label)}) Tj`,
+          "ET"
+        );
+        x += widths[index]!;
+      });
+      this.y -= headerHeight;
+    };
+
+    drawHeader();
+    rows.forEach((row, rowIndex) => {
+      const lines = columns.map((_, columnIndex) =>
+        wrapLine(
+          String(row[columnIndex] ?? "").length > 900
+            ? `${String(row[columnIndex] ?? "").slice(0, 897)}...`
+            : String(row[columnIndex] ?? ""),
+          Math.max(4, Math.floor(widths[columnIndex]! / 5.1) - 2)
+        )
+      );
+      const lineCount = Math.max(1, ...lines.map((cell) => cell.length));
+      const rowHeight = Math.max(20, lineCount * 10 + 8);
+      if (this.y - rowHeight < MARGIN) {
+        this.newPage();
+        drawHeader();
+      }
+      const y = this.y - rowHeight;
+      if (rowIndex % 2 === 1) {
+        this.page().ops.push(
+          "0.975 0.980 0.985 rg",
+          `${MARGIN} ${y.toFixed(2)} ${available} ${rowHeight.toFixed(2)} re f`
+        );
+      }
+      this.page().ops.push(
+        "0.84 0.86 0.89 RG",
+        "0.35 w",
+        `${MARGIN} ${y.toFixed(2)} m ${PAGE_W - MARGIN} ${y.toFixed(2)} l S`
+      );
+      let x = MARGIN;
+      columns.forEach((column, columnIndex) => {
+        lines[columnIndex]!.forEach((line, lineIndex) => {
+          const size = 8;
+          const approximateWidth = line.length * size * 0.5;
+          const textX = column.align === "right"
+            ? x + widths[columnIndex]! - 6 - approximateWidth
+            : x + 6;
+          this.page().ops.push(
+            "BT",
+            `/F1 ${size} Tf`,
+            "0.12 0.15 0.20 rg",
+            `1 0 0 1 ${textX.toFixed(2)} ${(this.y - 13 - lineIndex * 10).toFixed(2)} Tm`,
+            `(${pdfEscape(line)}) Tj`,
+            "ET"
+          );
+        });
+        x += widths[columnIndex]!;
+      });
+      this.y -= rowHeight;
+    });
+    this.y -= 8;
+  }
+
   addPageBreak() {
     this.newPage();
   }
@@ -247,7 +394,7 @@ export class SimplePdf {
     const pageIds: number[] = [];
     const pageBodies: Array<{ id: number; body: string }> = [];
 
-    for (const page of this.pages) {
+    for (const [pageIndex, page] of this.pages.entries()) {
       const localNames: string[] = [];
       page.images.forEach((img, idx) => {
         const header =
@@ -264,7 +411,19 @@ export class SimplePdf {
         localNames.push(`/Im${idx + 1} ${id} 0 R`);
       });
 
-      const stream = page.ops.join("\n");
+      const footerOps = this.footerText
+        ? [
+            "BT",
+            "/F1 8 Tf",
+            "0.45 0.48 0.53 rg",
+            `1 0 0 1 ${MARGIN} 24 Tm`,
+            `(${pdfEscape(this.footerText)}) Tj`,
+            `1 0 0 1 ${PAGE_W - MARGIN - 58} 24 Tm`,
+            `(Page ${pageIndex + 1} of ${this.pages.length}) Tj`,
+            "ET",
+          ]
+        : [];
+      const stream = [...page.ops, ...footerOps].join("\n");
       const streamLen = Buffer.byteLength(stream, "utf8");
       const contentsId = pushText(`<< /Length ${streamLen} >>\nstream\n${stream}\nendstream`);
       const resources =

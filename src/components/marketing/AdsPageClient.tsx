@@ -24,6 +24,7 @@ import type {
   AdsDashboard,
   AdsLsaBlock,
 } from "@/lib/marketing/ads-dashboard";
+import { AdsReportExport } from "@/components/marketing/AdsReportExport";
 
 function formatCount(value: number | null | undefined) {
   if (value == null) return "—";
@@ -438,6 +439,7 @@ export function AdsPageClient() {
         subtitle="Google PPC, Google LSA, and Meta — spend, leads, and campaign breakdowns."
         actions={
           <div className="flex items-center gap-2">
+            <AdsReportExport rangeQuery={rangeQuery} />
             <Button
               size="sm"
               variant="outline"

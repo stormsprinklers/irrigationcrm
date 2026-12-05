@@ -425,11 +425,11 @@ export async function fetchGbpPerformance(
   accessToken: string,
   locationId: string,
   locationTitle: string,
-  days: number
+  range: number | { startDate: string; endDate: string }
 ): Promise<GbpPerformanceSummary> {
-  const end = new Date();
-  const start = new Date();
-  start.setDate(end.getDate() - (days - 1));
+  const end = typeof range === "number" ? new Date() : new Date(`${range.endDate}T12:00:00.000Z`);
+  const start = typeof range === "number" ? new Date() : new Date(`${range.startDate}T12:00:00.000Z`);
+  if (typeof range === "number") start.setDate(end.getDate() - (range - 1));
 
   const params = new URLSearchParams();
   for (const metric of GBP_PERFORMANCE_METRICS) {
