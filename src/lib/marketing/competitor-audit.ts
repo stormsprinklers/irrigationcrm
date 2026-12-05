@@ -1,5 +1,7 @@
 import { Prisma } from "@prisma/client";
 import {
+  DataForSeoError,
+  dataForSeoConfigured,
   fetchBacklinkSummary,
   fetchBacklinkDetails,
   fetchBusinessInfo,
@@ -11,14 +13,18 @@ import {
   responseCost,
   resultItems,
 } from "@/lib/dataforseo/client";
-import { rankCompetitorCandidates } from "@/lib/marketing/competitor-matching";
-import { fetchSitemapPages } from "@/lib/marketing/sitemap-pages";
+import { haversineMiles } from "@/lib/marketing/competitor-geo";
+import { territorySourcePoints } from "@/lib/marketing/competitor-grid";
+import { businessLocationKeys, findCompetitorLocations } from "@/lib/marketing/competitor-matching";
+import { businessHours, normalizeOrganicResult } from "@/lib/marketing/competitor-source-data";
+import { crawlCompetitorWebsite } from "@/lib/marketing/competitor-website";
 import { prisma } from "@/lib/prisma";
 
 type JsonObject = Record<string, unknown>;
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const numberValue = (value: unknown) => {
+  if (value == null || value === "" || typeof value === "boolean") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 };
@@ -72,18 +78,20 @@ function serviceRows(value: unknown) {
       if (!item) continue;
       const name = stringValue(item.title ?? item.name ?? item.service);
       if (!name) continue;
+      const price = objectValue(item.price);
       rows.push({
         name,
         category,
-        description: stringValue(item.description),
-        price: stringValue(item.price),
+        description: stringValue(item.snippet ?? item.description),
+        price: stringValue(price?.displayed_price ?? item.price) ??
+          (price?.current == null ? null : `${price.current} ${stringValue(price.currency) ?? ""}`.trim()),
       });
     }
   }
   return rows;
 }
 
-function websiteStructure(snapshot: Awaited<ReturnType<typeof fetchSitemapPages>>) {
+function websiteStructure(snapshot: Awaited<ReturnType<typeof crawlCompetitorWebsite>>) {
   if (!snapshot) return null;
   const sections = new Map<string, number>();
   for (const page of snapshot.pageUrls) {
@@ -98,6 +106,9 @@ function websiteStructure(snapshot: Awaited<ReturnType<typeof fetchSitemapPages>
     sourceUrl: snapshot.sourceUrl,
     totalPages: snapshot.totalCount,
     truncated: snapshot.truncated,
+    inventorySource: snapshot.inventorySource,
+    pageAnalysis: snapshot.pageAnalysis,
+    websiteServices: snapshot.websiteServices,
     topPages: snapshot.pageUrls,
     sections: [...sections.entries()]
       .map(([name, pages]) => ({ name, pages }))
@@ -110,97 +121,75 @@ type BusinessSearchPoint = {
   longitude: number;
 };
 
-async function resolveCompetitorBusiness(input: {
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function spreadSearchPoints(points: BusinessSearchPoint[]) {
+  const selected = points.slice(0, 1);
+  while (selected.length && selected.length < 4) {
+    const candidates = points.map((point) => ({
+      point,
+      distance: Math.min(...selected.map((center) => haversineMiles(center, point))),
+    })).sort((a, b) => b.distance - a.distance);
+    if (candidates[0].distance < 8) break;
+    selected.push(candidates[0].point);
+  }
+  return selected;
+}
+
+async function resolveCompetitorBusinesses(input: {
   name: string;
   domain: string | null;
-  placeId?: string | null;
-  cid?: string | null;
+  profiles: Array<{ id: string; placeId: string | null; cid: string | null }>;
+  excludedKeys: Set<string>;
   searchPoints: BusinessSearchPoint[];
   locationName: string;
 }) {
-  if (input.placeId || input.cid) {
-    const detailResponse = await fetchBusinessInfo({
-      placeId: input.placeId ?? undefined,
-      cid: input.cid ?? undefined,
-      locationName: input.locationName,
-    });
-    const business = businessInfoItem(detailResponse);
-    if (!business) throw new Error("The saved Google Business Profile identifier returned no result");
-    return {
-      business,
-      detailResponse,
-      discoveryResponses: [] as Awaited<ReturnType<typeof fetchMapsSerp>>[],
-      detailError: null as string | null,
-    };
+  const discoveries = await Promise.allSettled(spreadSearchPoints(input.searchPoints).map((point) =>
+    fetchMapsSerp({ ...point, keyword: input.name, zoom: 11, depth: 20, searchPlaces: true, searchThisArea: false })
+  ));
+  const responses = discoveries.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+  const failures = discoveries.flatMap((result) => result.status === "rejected" ? [`Maps discovery: ${errorText(result.reason)}`] : []);
+  const matches = findCompetitorLocations(responses.flatMap(resultItems), input)
+    .filter((item) => !businessLocationKeys(item).some((key) => input.excludedKeys.has(key)));
+  const targets = input.profiles.filter((profile) => businessLocationKeys(profile).length).map((profile) => ({
+    ...profile,
+    fallback: matches.find((item) => businessLocationKeys(item).some((key) => businessLocationKeys(profile).includes(key))),
+  }));
+  for (const match of matches) {
+    if (targets.some((target) => businessLocationKeys(target).some((key) => businessLocationKeys(match).includes(key)))) continue;
+    const placeholder = input.profiles.find((profile) => !businessLocationKeys(profile).length &&
+      !targets.some((target) => target.id === profile.id));
+    targets.push({ id: placeholder?.id ?? "", placeId: stringValue(match.place_id), cid: stringValue(match.cid), fallback: match });
   }
 
-  const uniquePoints = input.searchPoints
-    .filter(
-      (point, index, points) =>
-        Number.isFinite(point.latitude) &&
-        Number.isFinite(point.longitude) &&
-        points.findIndex(
-          (candidate) =>
-            candidate.latitude.toFixed(4) === point.latitude.toFixed(4) &&
-            candidate.longitude.toFixed(4) === point.longitude.toFixed(4)
-        ) === index
-    )
-    .slice(0, 5);
-  if (!uniquePoints.length) {
-    throw new Error("Add at least one tracked SEO city so the GBP can be found automatically");
+  const resolutions: Array<{ business: JsonObject; existingProfileId: string | null }> = [];
+  let costUsd = responses.reduce((sum, response) => sum + responseCost(response), 0);
+  for (let index = 0; index < targets.length; index += 8) {
+    const batch = await Promise.all(targets.slice(index, index + 8).map(async (target) => {
+      try {
+        const response = await fetchBusinessInfo({
+          placeId: target.placeId ?? undefined,
+          cid: target.cid ?? undefined,
+          locationName: input.locationName,
+        });
+        const details = businessInfoItem(response);
+        if (!details) return { business: target.fallback, cost: responseCost(response), error: "Profile details returned no result" };
+        return { business: {
+          ...target.fallback,
+          ...Object.fromEntries(Object.entries(details).filter(([, value]) => value != null)),
+        }, cost: responseCost(response) };
+      } catch (error) {
+        return { business: target.fallback, cost: 0, error: errorText(error) };
+      }
+    }));
+    for (const [offset, result] of batch.entries()) {
+      costUsd += result.cost;
+      if (result.error) failures.push(`GBP details: ${result.error}`);
+      if (result.business) resolutions.push({ business: result.business, existingProfileId: targets[index + offset].id || null });
+    }
   }
-
-  const discoveryResponses: Awaited<ReturnType<typeof fetchMapsSerp>>[] = [];
-  let bestMatch: ReturnType<typeof rankCompetitorCandidates>[number] | undefined;
-  for (const point of uniquePoints) {
-    const response = await fetchMapsSerp({
-      keyword: input.name,
-      latitude: point.latitude,
-      longitude: point.longitude,
-      zoom: 11,
-      depth: 20,
-      searchPlaces: true,
-      searchThisArea: false,
-    });
-    discoveryResponses.push(response);
-    const match = rankCompetitorCandidates(resultItems(response), {
-      name: input.name,
-      domain: input.domain,
-    })[0];
-    if (match && (!bestMatch || match.score > bestMatch.score)) bestMatch = match;
-    if (match?.domainMatch || (match?.nameSimilarity ?? 0) >= 0.88) break;
-  }
-
-  if (!bestMatch) {
-    throw new Error(
-      "No matching Google Business Profile was found automatically. Try the full GBP business name or use Local competitor discovery."
-    );
-  }
-
-  const placeId = stringValue(bestMatch.item.place_id);
-  const cid = stringValue(bestMatch.item.cid);
-  try {
-    const detailResponse = await fetchBusinessInfo({
-      placeId: placeId ?? undefined,
-      cid: cid ?? undefined,
-      locationName: input.locationName,
-    });
-    return {
-      business: businessInfoItem(detailResponse) ?? bestMatch.item,
-      detailResponse,
-      discoveryResponses,
-      detailError: null as string | null,
-    };
-  } catch (error) {
-    return {
-      business: bestMatch.item,
-      detailResponse: null,
-      discoveryResponses,
-      detailError: `GBP matched in Google Maps, but full profile details could not be loaded: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    };
-  }
+  if (!resolutions.length) failures.push("No matching Google Business Profile was loaded. Add a tracked SEO city or assign a verified listing from Local competitor discovery.");
+  return { resolutions, costUsd, failures };
 }
 
 export async function runCompetitorAudit(companyId: string, competitorId: string) {
@@ -212,13 +201,19 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
 
   const profiles = competitor.profiles;
   const profile = profiles[0];
-  const cities = await prisma.localSeoTargetCity.findMany({
-    where: { companyId },
-    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    select: { canonicalName: true, latitude: true, longitude: true },
-    take: 5,
-  });
+  const [cities, otherLocations] = await Promise.all([
+    prisma.localSeoTargetCity.findMany({
+      where: { companyId },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      select: { canonicalName: true, latitude: true, longitude: true },
+    }),
+    prisma.competitorGbpProfile.findMany({
+      where: { competitorId: { not: competitorId }, competitor: { companyId, isActive: true } },
+      select: { placeId: true, cid: true },
+    }),
+  ]);
   const city = cities[0];
+  const areaPoints = cities.length < 2 ? (await territorySourcePoints(companyId)).points : [];
   const websiteUrl = competitor.websiteUrl ?? profile?.websiteUrl ?? null;
   const domain = competitor.domain ?? profile?.domain ?? normalizeDomain(websiteUrl);
 
@@ -229,47 +224,32 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
       ? [{ latitude: profile.latitude, longitude: profile.longitude }]
       : []),
     ...cities.map((target) => ({ latitude: target.latitude, longitude: target.longitude })),
+    ...areaPoints,
   ];
-  const businessPromise = (
-    profiles.length
-      ? Promise.all(
-          profiles.map(async (savedProfile) => ({
-            ...(await resolveCompetitorBusiness({
-              name: competitor.name,
-              domain,
-              placeId: savedProfile.placeId,
-              cid: savedProfile.cid,
-              searchPoints,
-              locationName: city?.canonicalName ?? "Utah,United States",
-            })),
-            existingProfileId: savedProfile.id,
-          }))
-        )
-      : resolveCompetitorBusiness({
-          name: competitor.name,
-          domain,
-          searchPoints,
-          locationName: city?.canonicalName ?? "Utah,United States",
-        }).then((resolution) => [{ ...resolution, existingProfileId: null }])
-  );
+  const locationName = city?.canonicalName ?? "Utah,United States";
+  const businessPromise = resolveCompetitorBusinesses({
+    name: competitor.name,
+    domain,
+    profiles,
+    excludedKeys: new Set(otherLocations.flatMap(businessLocationKeys)),
+    searchPoints,
+    locationName,
+  });
   const [businessSettled, sitemapSettled, backlinkSettled, backlinkDetailsSettled, organicSettled] =
     await Promise.allSettled([
       businessPromise,
-      fetchSitemapPages({ websiteUrl, maxUrls: 400 }),
+      websiteUrl ? crawlCompetitorWebsite(websiteUrl) : businessPromise.then(({ resolutions }) =>
+        crawlCompetitorWebsite(stringValue(resolutions[0]?.business.url))
+      ),
       domain ? fetchBacklinkSummary(domain) : Promise.resolve(null),
       domain ? fetchBacklinkDetails(domain) : Promise.resolve(null),
-      city
-        ? fetchOrganicSerp({
-            keyword: competitor.name,
-            latitude: city.latitude,
-            longitude: city.longitude,
-            depth: 20,
-          })
-        : Promise.resolve(null),
+      fetchOrganicSerp({ keyword: competitor.name, locationName, depth: 20, resolveRedirects: true }),
     ]);
 
-  const businessResolutions = businessSettled.status === "fulfilled" ? businessSettled.value : [];
-  const businessResolution = businessResolutions[0] ?? null;
+  const businessResolutions = businessSettled.status === "fulfilled" ? businessSettled.value.resolutions : [];
+  const businessResolution = (profile?.isPrimary
+    ? businessResolutions.find((resolution) => resolution.existingProfileId === profile.id)
+    : businessResolutions[0]) ?? null;
   const business = businessResolution?.business ?? null;
   const sitemap = sitemapSettled.status === "fulfilled" ? sitemapSettled.value : null;
   const backlinkResponse = backlinkSettled.status === "fulfilled" ? backlinkSettled.value : null;
@@ -285,6 +265,7 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
       reviewTaskResponse = await postReviewTask({
         placeId: stringValue(business.place_id) ?? profile?.placeId ?? undefined,
         cid: stringValue(business.cid) ?? profile?.cid ?? undefined,
+        keyword: competitor.name,
         depth: 100,
       });
     } catch (error) {
@@ -292,16 +273,12 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
     }
   }
   const reviewTaskId = reviewTaskResponse?.tasks?.[0]?.id ?? null;
-  const businessCost = businessResolutions.length
-    ? businessResolutions
-        .flatMap((resolution) => [resolution.detailResponse, ...resolution.discoveryResponses])
-        .filter(Boolean)
-        .reduce((sum, response) => sum + responseCost(response!), 0)
-    : 0;
+  const businessCost = businessSettled.status === "fulfilled" ? businessSettled.value.costUsd : 0;
   const totalCost = [backlinkResponse, backlinkDetailsResponse, organicResponse, reviewTaskResponse]
     .filter(Boolean)
     .reduce((sum, response) => sum + responseCost(response!), businessCost);
 
+  let reviewProfileId: string | null = null;
   for (const [index, resolution] of businessResolutions.entries()) {
     const resolvedBusiness = resolution.business;
     const existingProfile = resolution.existingProfileId
@@ -315,24 +292,39 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
       title: stringValue(resolvedBusiness.title) ?? competitor.name,
       placeId: stringValue(resolvedBusiness.place_id) ?? existingProfile?.placeId ?? null,
       cid: stringValue(resolvedBusiness.cid) ?? existingProfile?.cid ?? null,
-      address: stringValue(resolvedBusiness.address),
-      latitude: numberValue(resolvedBusiness.latitude),
-      longitude: numberValue(resolvedBusiness.longitude),
+      address: stringValue(resolvedBusiness.address) ?? existingProfile?.address ?? null,
+      latitude: numberValue(resolvedBusiness.latitude) ?? existingProfile?.latitude ?? null,
+      longitude: numberValue(resolvedBusiness.longitude) ?? existingProfile?.longitude ?? null,
       primaryCategory:
         stringValue(objectValue(resolvedBusiness.category)?.title) ??
-        stringValue(resolvedBusiness.category),
+        stringValue(resolvedBusiness.category) ?? existingProfile?.primaryCategory ?? null,
       additionalCategories: resolvedBusiness.additional_categories
         ? json(resolvedBusiness.additional_categories)
-        : Prisma.JsonNull,
-      phone: stringValue(resolvedBusiness.phone),
-      websiteUrl: stringValue(resolvedBusiness.url) ?? websiteUrl,
+        : undefined,
+      phone: stringValue(resolvedBusiness.phone) ?? existingProfile?.phone ?? null,
+      websiteUrl: stringValue(resolvedBusiness.url) ?? existingProfile?.websiteUrl ?? websiteUrl,
       domain: resolvedDomain,
     };
-    const savedProfile = existingProfile
-      ? await prisma.competitorGbpProfile.update({ where: { id: existingProfile.id }, data })
-      : await prisma.competitorGbpProfile.create({
-          data: { competitorId, isPrimary: index === 0, ...data },
+    const savedProfile = await prisma.$transaction(async (tx) => {
+      // A concurrent audit should reuse a location discovered while this request was waiting on DataForSEO.
+      await tx.$queryRaw`SELECT id FROM competitor_brands WHERE id = ${competitorId} FOR UPDATE`;
+      const stored = await tx.competitorGbpProfile.findMany({
+        where: { competitorId },
+        select: { id: true, placeId: true, cid: true, isPrimary: true },
+      });
+      const identity = businessLocationKeys(data);
+      const matched = stored.find((entry) => businessLocationKeys(entry).some((key) => identity.includes(key))) ??
+        stored.find((entry) => entry.id === existingProfile?.id);
+      const isPrimary = matched?.isPrimary || (!stored.some((entry) => entry.isPrimary) && index === 0);
+      if (matched) {
+        return tx.competitorGbpProfile.update({
+          where: { id: matched.id },
+          data: { ...data, isPrimary, placeId: data.placeId ?? matched.placeId, cid: data.cid ?? matched.cid },
         });
+      }
+      return tx.competitorGbpProfile.create({ data: { ...data, competitorId, isPrimary } });
+    });
+    if (resolution === businessResolution) reviewProfileId = savedProfile.id;
 
     const ratings = ratingFields(resolvedBusiness);
     await prisma.competitorGbpProfileSnapshot.create({
@@ -345,7 +337,7 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
         placeTopics: resolvedBusiness.place_topics
           ? json(resolvedBusiness.place_topics)
           : Prisma.JsonNull,
-        workHours: resolvedBusiness.work_hours ? json(resolvedBusiness.work_hours) : Prisma.JsonNull,
+        workHours: businessHours(resolvedBusiness) ? json(businessHours(resolvedBusiness)) : Prisma.JsonNull,
         totalPhotos: numberValue(resolvedBusiness.total_photos),
         description: stringValue(resolvedBusiness.description),
         isClaimed:
@@ -358,11 +350,13 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
       },
     });
     const services = serviceRows(resolvedBusiness.services);
-    await prisma.competitorGbpService.deleteMany({ where: { profileId: savedProfile.id } });
-    if (services.length) {
-      await prisma.competitorGbpService.createMany({
-        data: services.map((service) => ({ profileId: savedProfile.id, ...service })),
-      });
+    if (Array.isArray(resolvedBusiness.services)) {
+      await prisma.$transaction([
+        prisma.competitorGbpService.deleteMany({ where: { profileId: savedProfile.id } }),
+        prisma.competitorGbpService.createMany({
+          data: services.map((service) => ({ profileId: savedProfile.id, ...service })),
+        }),
+      ]);
     }
   }
   if (business) {
@@ -405,20 +399,16 @@ export async function runCompetitorAudit(companyId: string, competitorId: string
     .filter((result) => result.status === "rejected")
     .map((result) => (result as PromiseRejectedResult).reason)
     .map((reason) => (reason instanceof Error ? reason.message : String(reason)));
-  failures.push(
-    ...businessResolutions
-      .map((resolution) => resolution.detailError)
-      .filter((message): message is string => Boolean(message))
-  );
+  if (businessSettled.status === "fulfilled") failures.push(...businessSettled.value.failures);
   if (reviewTaskError) failures.push(reviewTaskError);
   return prisma.competitorAuditSnapshot.create({
     data: {
       competitorId,
       status: failures.length ? "PARTIAL" : "COMPLETE",
       websiteJson: sitemap ? json(websiteStructure(sitemap)) : Prisma.JsonNull,
-      organicJson: organicResponse ? json(resultItems(organicResponse)) : Prisma.JsonNull,
+      organicJson: organicResponse ? json(normalizeOrganicResult(resultItems(organicResponse))) : Prisma.JsonNull,
       reviewMetrics: reviewTaskId
-        ? json({ status: "PENDING", taskId: reviewTaskId, requestedDepth: 100 })
+        ? json({ status: "PENDING", taskId: reviewTaskId, profileId: reviewProfileId, requestedDepth: 100 })
         : Prisma.JsonNull,
       costUsd: totalCost,
       errorMessage: failures.length ? failures.join("; ") : null,
@@ -473,18 +463,66 @@ export async function refreshCompetitorReviews(
 ) {
   const audit = await prisma.competitorAuditSnapshot.findFirst({
     where: { id: auditId, competitorId, competitor: { companyId } },
-    include: { competitor: { include: { profiles: { where: { isPrimary: true }, take: 1 } } } },
   });
   const reviewState = objectValue(audit?.reviewMetrics);
   const taskId = stringValue(reviewState?.taskId);
   if (!audit || !taskId) throw new Error("No pending review task was found");
-  const response = await getReviewTask(taskId);
-  const items = resultItems(response);
-  if (!items.length) return { ready: false, audit };
-  const metrics = calculateReviewMetrics(items);
-  const profile = audit.competitor.profiles[0];
-  if (profile) {
-    await prisma.competitorGbpReview.createMany({
+  if (reviewState?.status !== "PENDING") return { ready: true, audit };
+  const complete = await collectReviewTask(audit.id, competitorId, reviewState, taskId);
+  return { ready: complete, audit: await prisma.competitorAuditSnapshot.findUnique({ where: { id: audit.id } }) };
+}
+
+async function collectReviewTask(auditId: string, competitorId: string, state: JsonObject, taskId: string) {
+  const where = { id: auditId, reviewMetrics: { path: ["status"], equals: "PENDING" } };
+  const checked = { ...state, lastCheckedAt: new Date().toISOString() };
+  let items: JsonObject[] = [];
+  let partial = false;
+  try {
+    const response = await getReviewTask(taskId);
+    const status = response.tasks?.[0]?.status_code;
+    if (status !== 20000 && status !== 40106) {
+      await prisma.competitorAuditSnapshot.updateMany({ where, data: { reviewMetrics: json(checked) } });
+      return false;
+    }
+    items = resultItems(response);
+    partial = status === 40106;
+  } catch (error) {
+    const status = error instanceof DataForSeoError ? error.status : undefined;
+    if (status !== 40102) {
+      const terminal = [40103, 40105, 40401, 40403].includes(status ?? 0);
+      await prisma.competitorAuditSnapshot.updateMany({
+        where,
+        data: { reviewMetrics: json({
+          ...checked,
+          status: terminal ? "UNAVAILABLE" : "PENDING",
+          providerStatus: status ?? null,
+          providerMessage: errorText(error),
+        }) },
+      });
+      return terminal;
+    }
+  }
+
+  const profileId = stringValue(state.profileId);
+  const profile = await prisma.competitorGbpProfile.findFirst({
+    where: { competitorId, ...(profileId ? { id: profileId } : { isPrimary: true }) },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.competitorAuditSnapshot.updateMany({
+      where,
+      data: { reviewMetrics: json({
+        ...calculateReviewMetrics(items),
+        status: partial ? "PARTIAL" : "COMPLETE",
+        taskId,
+        profileId: profile?.id ?? profileId,
+        requestedDepth: state.requestedDepth ?? null,
+        lastCheckedAt: checked.lastCheckedAt,
+        reviewDetails: items,
+      }) },
+    });
+    if (claimed.count && profile && items.length) await tx.competitorGbpReview.createMany({
       data: items.map((item) => ({
         profileId: profile.id,
         sourceReviewId: stringValue(item.review_id ?? item.id),
@@ -494,10 +532,28 @@ export async function refreshCompetitorReviews(
         ownerResponded: Boolean(item.owner_answer),
       })),
     });
-  }
-  const updated = await prisma.competitorAuditSnapshot.update({
-    where: { id: audit.id },
-    data: { reviewMetrics: json({ ...metrics, status: "COMPLETE", taskId, reviewDetails: items }) },
   });
-  return { ready: true, audit: updated };
+  return true;
+}
+
+export async function syncPendingCompetitorReviews() {
+  if (!dataForSeoConfigured()) return { checked: 0, finished: 0, failed: 0 };
+  const pending = await prisma.$queryRaw<Array<{ id: string; competitorId: string; reviewMetrics: JsonObject }>>`
+    SELECT audit.id, audit."competitorId", audit."reviewMetrics"
+    FROM competitor_audit_snapshots audit
+    WHERE audit."reviewMetrics"->>'status' = 'PENDING'
+      AND nullif(audit."reviewMetrics"->>'taskId', '') IS NOT NULL
+    ORDER BY audit."reviewMetrics"->>'lastCheckedAt' NULLS FIRST, audit."capturedAt"
+    LIMIT 24
+  `;
+  let finished = 0;
+  let failed = 0;
+  for (let index = 0; index < pending.length; index += 8) {
+    const results = await Promise.allSettled(pending.slice(index, index + 8).map((audit) =>
+      collectReviewTask(audit.id, audit.competitorId, audit.reviewMetrics, String(audit.reviewMetrics.taskId))
+    ));
+    finished += results.filter((result) => result.status === "fulfilled" && result.value).length;
+    failed += results.filter((result) => result.status === "rejected").length;
+  }
+  return { checked: pending.length, finished, failed };
 }

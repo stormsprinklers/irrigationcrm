@@ -185,6 +185,15 @@ export function CompetitorAnalysisDashboard() {
       .finally(() => setLoading(false));
   }, [load]);
 
+  const reviewPending = data?.competitors.some((competitor) =>
+    asObject(competitor.auditSnapshots[0]?.reviewMetrics).status === "PENDING"
+  );
+  useEffect(() => {
+    if (!reviewPending) return;
+    const timer = window.setInterval(() => { void load().catch(() => {}); }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [load, reviewPending]);
+
   const request = async (key: string, url: string, options: RequestInit = {}) => {
     setBusy(key);
     try {
@@ -228,17 +237,16 @@ export function CompetitorAnalysisDashboard() {
     }
   };
 
-  const refreshReviews = async (competitor: Competitor, audit: Audit) => {
+  const repairOrganicLinks = async () => {
+    if (!window.confirm("Try to resolve up to 500 saved Google links? DataForSEO charges $0.001 per batch of up to 100 links. Expired links may be unavailable.")) return;
     try {
-      const result = await request(
-        `reviews-${competitor.id}`,
-        `/api/marketing/competitors/${competitor.id}/reviews`,
-        { method: "POST", body: JSON.stringify({ auditId: audit.id }) }
-      );
+      const result = await request("organic-repair", "/api/marketing/competitors/repair-organic-links", { method: "POST" });
       await load();
-      result.ready ? toast.success("Review history loaded") : toast.message("Reviews are still processing");
+      const message = `${result.resolved} links resolved, ${result.unavailable} unavailable, ${result.remaining} remaining. API cost $${Number(result.costUsd).toFixed(3)}.`;
+      if (result.failedBatches) toast.warning(message);
+      else toast.success(message);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to refresh reviews");
+      toast.error(error instanceof Error ? error.message : "Unable to repair saved search links");
     }
   };
 
@@ -430,9 +438,12 @@ export function CompetitorAnalysisDashboard() {
           <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
             <div><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" />Tracked competitors</CardTitle><CardDescription>Each competitor can have multiple GBP locations.</CardDescription></div>
             {data.competitors.length > 0 && (
-              <Button variant="outline" size="sm" asChild>
-                <a href="/api/marketing/competitors/export" download><Download className="mr-2 h-4 w-4" />Download full audit CSV</a>
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="ghost" size="sm" disabled={!data.configured || busy === "organic-repair"} onClick={repairOrganicLinks}>Repair saved Google links</Button>
+                <Button variant="outline" size="sm" asChild>
+                  <a href="/api/marketing/competitors/export" download><Download className="mr-2 h-4 w-4" />Download full audit CSV</a>
+                </Button>
+              </div>
             )}
           </CardHeader>
           <CardContent>
@@ -465,7 +476,7 @@ export function CompetitorAnalysisDashboard() {
           </TabsList>
           {data.competitors.map((competitor) => (
             <TabsContent key={competitor.id} value={competitor.id} className="mt-4">
-              <CompetitorReport competitor={competitor} busy={busy} runAudit={runAudit} refreshReviews={refreshReviews} removeCompetitor={removeCompetitor} />
+              <CompetitorReport competitor={competitor} busy={busy} runAudit={runAudit} removeCompetitor={removeCompetitor} />
             </TabsContent>
           ))}
         </Tabs>
@@ -670,7 +681,30 @@ function Metric({ label, value }: { label: string; value: string | number }) {
   return <div className="rounded-lg border bg-muted/25 p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold">{value}</p></div>;
 }
 
-function CompetitorReport({ competitor, busy, runAudit, refreshReviews, removeCompetitor }: { competitor: Competitor; busy: string | null; runAudit: (competitor: Competitor) => void; refreshReviews: (competitor: Competitor, audit: Audit) => void; removeCompetitor: (competitor: Competitor) => void }) {
+function OperatingHours({ workHours }: { workHours: unknown }) {
+  const timetable = asObject(asObject(workHours).timetable);
+  if (!Object.keys(timetable).length) return <span>—</span>;
+  const time = (value: unknown) => {
+    const { hour, minute } = asObject(value);
+    return typeof hour === "number" ? `${hour.toString().padStart(2, "0")}:${String(minute ?? 0).padStart(2, "0")}` : "";
+  };
+  return <details>
+    <summary className="cursor-pointer">View weekly hours</summary>
+    <dl className="mt-2 grid grid-cols-[75px_1fr] gap-1">
+      {["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].filter((day) => day in timetable).map((day) => (
+        <div className="contents" key={day}>
+          <dt className="capitalize text-muted-foreground">{day}</dt>
+          <dd>{asArray(timetable[day]).map((slot) => {
+            const { open, close } = asObject(slot);
+            return [time(open), time(close)].filter(Boolean).join("–");
+          }).filter(Boolean).join(", ") || (timetable[day] === null ? "Closed" : "—")}</dd>
+        </div>
+      ))}
+    </dl>
+  </details>;
+}
+
+function CompetitorReport({ competitor, busy, runAudit, removeCompetitor }: { competitor: Competitor; busy: string | null; runAudit: (competitor: Competitor) => void; removeCompetitor: (competitor: Competitor) => void }) {
   const [showBacklinks, setShowBacklinks] = useState(false);
   const [showOrganic, setShowOrganic] = useState(false);
   const profile = competitor.profiles[0];
@@ -687,6 +721,8 @@ function CompetitorReport({ competitor, busy, runAudit, refreshReviews, removeCo
   const review = asObject(audit?.reviewMetrics);
   const topPages = asArray(website.topPages).filter((page): page is string => typeof page === "string");
   const sections = asArray(website.sections).map(asObject);
+  const analyzedPages = asArray(website.pageAnalysis).map(asObject);
+  const websiteServices = asArray(website.websiteServices).map(asObject);
   const safeUrl = (value: unknown) => {
     const raw = typeof value === "string" ? value : "";
     return /^https?:\/\//i.test(raw) ? raw : null;
@@ -697,12 +733,107 @@ function CompetitorReport({ competitor, busy, runAudit, refreshReviews, removeCo
 
     {showBacklinks ? <div className="rounded-lg border"><div className="border-b p-3"><h3 className="text-sm font-semibold">Top referring backlink sources</h3><p className="text-xs text-muted-foreground">One high-authority source page per referring domain, up to 50 from the latest audit.</p></div>{backlinkRows.length ? <div className="max-h-96 overflow-auto"><Table><TableHeader><TableRow><TableHead>Referring domain</TableHead><TableHead>Source page</TableHead><TableHead>Links to</TableHead><TableHead>Domain rank</TableHead></TableRow></TableHeader><TableBody>{backlinkRows.map((row, index) => { const source = safeUrl(row.url_from); const target = safeUrl(row.url_to); return <TableRow key={`${text(row.domain_from)}-${index}`}><TableCell className="font-medium">{text(row.domain_from)}</TableCell><TableCell>{source ? <a className="text-primary hover:underline" href={source} target="_blank" rel="noreferrer">{text(row.page_from_title, source)}</a> : text(row.page_from_title)}</TableCell><TableCell>{target ? <a className="text-primary hover:underline" href={target} target="_blank" rel="noreferrer">{target}</a> : "—"}</TableCell><TableCell>{number(row.domain_from_rank) ?? "—"}</TableCell></TableRow>; })}</TableBody></Table></div> : <p className="p-4 text-sm text-muted-foreground">Refresh this audit to load referring domains and source pages.</p>}</div> : null}
 
-    <div><h3 className="mb-2 text-sm font-semibold">Google Business Profile locations</h3>{competitor.profiles.length ? <div className="grid gap-3 lg:grid-cols-2">{competitor.profiles.map((location) => { const locationSnapshot = location.snapshots[0]; return <div key={location.id} className="rounded-lg border p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-medium">{location.title}</p><p className="text-xs text-muted-foreground">{location.address || "Address not loaded yet"}</p></div>{locationSnapshot?.rating ? <Badge variant="outline">{locationSnapshot.rating.toFixed(1)} ★ · {compact(locationSnapshot.reviewCount)}</Badge> : null}</div><dl className="mt-3 grid grid-cols-[100px_1fr] gap-x-3 gap-y-1 text-xs"><dt className="text-muted-foreground">Category</dt><dd>{location.primaryCategory || "—"}</dd><dt className="text-muted-foreground">Place ID</dt><dd className="break-all">{location.placeId || "—"}</dd><dt className="text-muted-foreground">Coordinates</dt><dd>{location.latitude == null || location.longitude == null ? "—" : `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`}</dd><dt className="text-muted-foreground">Photos</dt><dd>{compact(locationSnapshot?.totalPhotos)}</dd><dt className="text-muted-foreground">Services</dt><dd>{location.services.length ? location.services.slice(0, 10).map((service) => service.name).join(", ") : "—"}</dd></dl></div>; })}</div> : <p className="text-sm text-muted-foreground">No GBP locations allocated yet. Use Local competitor discovery below to assign one or more.</p>}</div>
+    <div>
+      <h3 className="mb-2 text-sm font-semibold">Google Business Profile locations</h3>
+      {competitor.profiles.length ? <div className="grid gap-3 lg:grid-cols-2">
+        {competitor.profiles.map((location) => {
+          const locationSnapshot = location.snapshots[0];
+          return <div key={location.id} className="rounded-lg border p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div><p className="font-medium">{location.title}</p><p className="text-xs text-muted-foreground">{location.address || "Address not loaded yet"}</p></div>
+              {locationSnapshot?.rating != null && <Badge variant="outline">{locationSnapshot.rating.toFixed(1)} ★ · {compact(locationSnapshot.reviewCount)}</Badge>}
+            </div>
+            <dl className="mt-3 grid grid-cols-[100px_1fr] gap-x-3 gap-y-1 text-xs">
+              <dt className="text-muted-foreground">Category</dt><dd>{location.primaryCategory || "—"}</dd>
+              <dt className="text-muted-foreground">Place ID</dt><dd className="break-all">{location.placeId || "—"}</dd>
+              <dt className="text-muted-foreground">Coordinates</dt><dd>{location.latitude == null || location.longitude == null ? "—" : `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`}</dd>
+              <dt className="text-muted-foreground">Photos</dt><dd>{compact(locationSnapshot?.totalPhotos)}</dd>
+              <dt className="text-muted-foreground">Hours</dt><dd><OperatingHours workHours={locationSnapshot?.workHours} /></dd>
+              <dt className="text-muted-foreground">GBP services</dt><dd>{location.services.length ? location.services.map((service) => service.name).join(", ") : "No GBP services captured"}</dd>
+            </dl>
+          </div>;
+        })}
+      </div> : <p className="text-sm text-muted-foreground">Run an audit or assign a verified listing using Local competitor discovery.</p>}
+    </div>
 
-    <div className="grid gap-6 lg:grid-cols-2"><div><h3 className="mb-2 text-sm font-semibold">Review velocity</h3>{review.status === "PENDING" ? <div className="rounded-md border border-dashed p-4 text-sm"><p>Review history is processing at DataForSEO.</p><Button className="mt-3" size="sm" variant="outline" disabled={busy === `reviews-${competitor.id}`} onClick={() => refreshReviews(competitor, audit)}><RefreshCw className="mr-2 h-4 w-4" />Check results</Button></div> : <div className="grid grid-cols-2 gap-2"><Metric label="Last 30 days" value={compact(number(review.reviews30Days))} /><Metric label="Last 90 days" value={compact(number(review.reviews90Days))} /><Metric label="Last year" value={compact(number(review.reviews365Days))} /><Metric label="Response rate" value={percent(number(review.ownerResponseRate))} /></div>}</div><div><h3 className="mb-2 text-sm font-semibold">Website structure</h3>{website.totalPages ? <><p className="mb-2 text-sm text-muted-foreground">{compact(number(website.totalPages))} sitemap pages across {sections.length} top-level sections.</p><div className="flex flex-wrap gap-2">{sections.slice(0, 12).map((section, index) => <Badge key={`${text(section.name)}-${index}`} variant="outline">{text(section.name)} · {compact(number(section.pages))}</Badge>)}</div>{topPages.length ? <div className="mt-3 max-h-44 space-y-1 overflow-auto rounded-md border p-3">{topPages.slice(0, 30).map((page) => <a key={page} href={page} target="_blank" rel="noreferrer" className="flex items-center gap-1 truncate text-xs text-primary hover:underline"><ExternalLink className="h-3 w-3 shrink-0" />{page}</a>)}</div> : null}</> : <p className="text-sm text-muted-foreground">No sitemap structure captured yet.</p>}</div></div>
+    <div className="grid gap-6 lg:grid-cols-2">
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">Review velocity</h3>
+        {review.status === "PENDING" ? (
+          <p className="rounded-md border border-dashed p-4 text-sm">Reviews are processing. Results appear here automatically when DataForSEO finishes.</p>
+        ) : review.status === "UNAVAILABLE" ? (
+          <p className="text-sm text-muted-foreground">{text(review.providerMessage, "DataForSEO could not retrieve this review task.")}</p>
+        ) : review.status === "COMPLETE" || review.status === "PARTIAL" ? (
+          <>
+            {review.status === "PARTIAL" && <p className="mb-2 text-sm text-muted-foreground">DataForSEO returned a partial review sample.</p>}
+            <div className="grid grid-cols-2 gap-2">
+              <Metric label="Last 30 days" value={compact(number(review.reviews30Days))} />
+              <Metric label="Last 90 days" value={compact(number(review.reviews90Days))} />
+              <Metric label="Last year" value={compact(number(review.reviews365Days))} />
+              <Metric label="Response rate" value={percent(review.ownerResponseRate == null ? null : number(review.ownerResponseRate))} />
+            </div>
+          </>
+        ) : <p className="text-sm text-muted-foreground">No review history has been requested for this audit.</p>}
+      </div>
+      <div>
+        <h3 className="mb-2 text-sm font-semibold">Website structure</h3>
+        {website.totalPages ? <>
+          <p className="mb-2 text-sm text-muted-foreground">
+            {compact(number(website.totalPages))} URLs found
+            {website.inventorySource === "HOMEPAGE_LINKS" ? " via homepage links" : website.inventorySource === "HOMEPAGE_ONLY" ? " from the homepage" : " via sitemap"}
+            {website.truncated ? " · partial inventory" : ""}
+          </p>
+          <div className="flex flex-wrap gap-2">{sections.slice(0, 12).map((section, index) => <Badge key={`${text(section.name)}-${index}`} variant="outline">{text(section.name)} · {compact(number(section.pages))}</Badge>)}</div>
+          {topPages.length > 0 && <div className="mt-3 max-h-44 space-y-1 overflow-auto rounded-md border p-3">
+            {topPages.slice(0, 30).flatMap((page) => safeUrl(page) ? [
+              <a key={page} href={page} target="_blank" rel="noreferrer" className="flex items-center gap-1 truncate text-xs text-primary hover:underline"><ExternalLink className="h-3 w-3 shrink-0" />{page}</a>,
+            ] : [])}
+          </div>}
+          {websiteServices.length > 0 && <div className="mt-3 text-sm">
+            <h4 className="font-medium">Services found on the website</h4>
+            <p className="text-muted-foreground">{[...new Set(websiteServices.map((service) => text(service.name)))].join(", ")}</p>
+          </div>}
+        </> : <p className="text-sm text-muted-foreground">No website inventory captured yet.</p>}
+      </div>
+    </div>
+    {analyzedPages.length > 0 && <details className="rounded-md border p-3 text-sm">
+      <summary className="cursor-pointer font-medium">On-page SEO · {analyzedPages.length} sampled pages</summary>
+      <div className="mt-2 max-h-72 overflow-auto">
+        <Table><TableHeader><TableRow><TableHead>Page</TableHead><TableHead>Description</TableHead><TableHead>H1s</TableHead><TableHead>Words</TableHead><TableHead>Crawl result</TableHead></TableRow></TableHeader>
+          <TableBody>{analyzedPages.map((page, index) => {
+            const url = safeUrl(page.finalUrl ?? page.url);
+            return <TableRow key={`${url}-${index}`}>
+              <TableCell>{url ? <a href={url} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">{text(page.title, url)}</a> : text(page.title)}</TableCell>
+              <TableCell>{text(page.metaDescription)}</TableCell>
+              <TableCell>{compact(number(page.h1Count))}</TableCell>
+              <TableCell>{compact(number(page.wordCount))}</TableCell>
+              <TableCell>{page.error ? text(page.error) : page.hasNoindex ? "Noindex" : `HTTP ${text(String(page.statusCode ?? ""))}`}</TableCell>
+            </TableRow>;
+          })}</TableBody>
+        </Table>
+      </div>
+    </details>}
 
     <div><h3 className="mb-2 text-sm font-semibold">Authority & audit</h3><dl className="grid grid-cols-[180px_1fr] gap-x-3 gap-y-2 text-sm"><dt className="flex items-center gap-1 text-muted-foreground">Domain Rank<Tooltip><TooltipTrigger asChild><button type="button" aria-label="Explain Domain Rank"><HelpCircle className="h-3.5 w-3.5" /></button></TooltipTrigger><TooltipContent className="max-w-xs">DataForSEO’s link-authority score on a 0–1,000 scale. Higher scores indicate a stronger backlink profile; it is not a Google ranking.</TooltipContent></Tooltip></dt><dd>{backlink?.rank ?? "—"}</dd><dt className="text-muted-foreground">Broken backlinks</dt><dd>{compact(backlink?.brokenBacklinks)}</dd><dt className="flex items-center gap-1 text-muted-foreground">Organic results<Tooltip><TooltipTrigger asChild><button type="button" aria-label="Explain Organic Results"><HelpCircle className="h-3.5 w-3.5" /></button></TooltipTrigger><TooltipContent className="max-w-xs">Search-result entries returned for the competitor’s latest branded organic search. Click the count to inspect ranks and pages.</TooltipContent></Tooltip></dt><dd><button type="button" className="text-primary hover:underline" onClick={() => setShowOrganic((value) => !value)}>{organicRows.length} · view results</button></dd><dt className="text-muted-foreground">Audit API cost</dt><dd>{audit?.costUsd == null ? "—" : `$${audit.costUsd.toFixed(4)}`}</dd><dt className="text-muted-foreground">Last audit</dt><dd>{audit ? format(new Date(audit.capturedAt), "MMM d, yyyy h:mm a") : "—"}</dd></dl>{audit?.errorMessage ? <p className="mt-3 text-xs text-amber-700">{audit.errorMessage}</p> : null}{competitor.websiteUrl ? <Button size="sm" variant="ghost" className="mt-2 px-0" asChild><a href={competitor.websiteUrl} target="_blank" rel="noreferrer"><Globe2 className="mr-2 h-4 w-4" />Open website</a></Button> : null}</div>
 
-    {showOrganic ? <div className="rounded-lg border"><div className="border-b p-3"><h3 className="text-sm font-semibold">Organic search results</h3><p className="text-xs text-muted-foreground">Latest branded Google organic results captured by the audit.</p></div>{organicRows.length ? <div className="max-h-96 overflow-auto"><Table><TableHeader><TableRow><TableHead>Rank</TableHead><TableHead>Result</TableHead><TableHead>Type</TableHead></TableRow></TableHeader><TableBody>{organicRows.map((row, index) => { const url = safeUrl(row.url); return <TableRow key={`${text(row.title)}-${index}`}><TableCell>{number(row.rank_group ?? row.rank_absolute) ?? index + 1}</TableCell><TableCell>{url ? <a className="text-primary hover:underline" href={url} target="_blank" rel="noreferrer">{text(row.title, text(row.domain, url))}</a> : text(row.title, text(row.domain))}</TableCell><TableCell>{text(row.type)}</TableCell></TableRow>; })}</TableBody></Table></div> : <p className="p-4 text-sm text-muted-foreground">No organic result details are available yet.</p>}</div> : null}
+    {showOrganic && <div className="rounded-lg border">
+      <div className="border-b p-3"><h3 className="text-sm font-semibold">Organic search results</h3><p className="text-xs text-muted-foreground">Latest branded Google organic results captured by the audit.</p></div>
+      {organicRows.length ? <div className="max-h-96 overflow-auto">
+        <Table>
+          <TableHeader><TableRow><TableHead>Rank</TableHead><TableHead>Result</TableHead><TableHead>Type</TableHead></TableRow></TableHeader>
+          <TableBody>{organicRows.map((row, index) => {
+            const url = safeUrl(row.url);
+            return <TableRow key={`${text(row.title)}-${index}`}>
+              <TableCell>{number(row.rank_group ?? row.rank_absolute) ?? index + 1}</TableCell>
+              <TableCell>
+                {url ? <a className="text-primary hover:underline" href={url} target="_blank" rel="noreferrer">{text(row.title, text(row.domain, url))}</a> : text(row.title, text(row.domain))}
+                {typeof row.google_redirect_url === "string" && !url && <p className="text-xs text-muted-foreground">{row.destination_status === "UNAVAILABLE" ? "Destination unavailable" : "Destination unresolved"}</p>}
+              </TableCell>
+              <TableCell>{text(row.type)}</TableCell>
+            </TableRow>;
+          })}</TableBody>
+        </Table>
+      </div> : <p className="p-4 text-sm text-muted-foreground">No organic result details are available yet.</p>}
+    </div>}
   </CardContent></Card></TooltipProvider>;
 }

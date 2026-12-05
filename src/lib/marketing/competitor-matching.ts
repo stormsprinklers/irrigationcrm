@@ -96,3 +96,22 @@ export function rankCompetitorCandidates(
     .filter((match): match is CompetitorCandidateMatch => match !== null)
     .sort((left, right) => right.score - left.score);
 }
+
+export function findCompetitorLocations(items: JsonObject[], input: { name: string; domain?: string | null }) {
+  const domain = normalizeBusinessDomain(input.domain);
+  const seen = new Set<string>();
+  return rankCompetitorCandidates(items, input).flatMap((match) => {
+    const website = candidateDomain(match.item);
+    if (!match.domainMatch && (match.nameSimilarity < 0.88 || (domain && website && domain !== website))) return [];
+    const keys = businessLocationKeys(match.item);
+    const duplicate = keys.some((key) => seen.has(key));
+    for (const key of keys) seen.add(key);
+    return duplicate ? [] : [match.item];
+  });
+}
+
+export function businessLocationKeys(item: { place_id?: unknown; placeId?: unknown; cid?: unknown }) {
+  const placeId = stringValue(item.place_id ?? item.placeId);
+  const cid = stringValue(item.cid);
+  return [placeId && `place:${placeId}`, cid && `cid:${cid}`].filter((key): key is string => Boolean(key));
+}

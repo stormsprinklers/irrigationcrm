@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   businessNameSimilarity,
+  findCompetitorLocations,
   normalizeBusinessDomain,
   rankCompetitorCandidates,
 } from "@/lib/marketing/competitor-matching";
@@ -49,4 +50,16 @@ test("rejects unrelated Maps listings even when they rank first", () => {
     { name: "Pure Irrigation Sprinkler Repair" }
   );
   assert.deepEqual(matches, []);
+});
+
+test("keeps distinct branches, deduplicates shared IDs, and rejects a different domain", () => {
+  const name = "Pure Irrigation";
+  const domain = "example.com";
+  const found = findCompetitorLocations([
+    { title: name, place_id: "north", cid: "101", domain },
+    { title: name, cid: "101", domain },
+    { title: `${name} South`, place_id: "south" },
+    { title: name, place_id: "unrelated", domain: "other.example" },
+  ], { name, domain });
+  assert.deepEqual(found.map((item) => item.place_id), ["north", "south"]);
 });

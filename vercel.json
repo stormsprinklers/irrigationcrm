@@ -19,6 +19,10 @@
       "schedule": "15 8 * * *"
     },
     {
+      "path": "/api/cron/marketing/competitor-reviews",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/marketing/pipeline-conversions",
       "schedule": "* * * * *"
     },

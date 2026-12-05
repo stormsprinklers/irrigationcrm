@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { dataForSeoConfigured } from "@/lib/dataforseo/client";
 import { distanceRankingCurve, previewTerritoryGrid } from "@/lib/marketing/competitor-grid";
+import { businessHours, normalizeOrganicResult } from "@/lib/marketing/competitor-source-data";
 import { prisma } from "@/lib/prisma";
 
 function normalizeDomain(value: unknown) {
@@ -67,11 +68,19 @@ export async function GET() {
       configured: dataForSeoConfigured(),
       competitors: competitors.map((competitor) => ({
         ...competitor,
+        profiles: competitor.profiles.map((profile) => ({
+          ...profile,
+          snapshots: profile.snapshots.map((snapshot) => ({
+            ...snapshot,
+            workHours: snapshot.workHours ?? businessHours(snapshot.rawJson),
+          })),
+        })),
         auditSnapshots: competitor.auditSnapshots.map((audit) => {
+          const organicJson = normalizeOrganicResult(audit.organicJson);
           const metrics = audit.reviewMetrics;
-          if (!metrics || typeof metrics !== "object" || Array.isArray(metrics)) return audit;
+          if (!metrics || typeof metrics !== "object" || Array.isArray(metrics)) return { ...audit, organicJson };
           const { reviewDetails: _reviewDetails, ...reviewMetrics } = metrics;
-          return { ...audit, reviewMetrics };
+          return { ...audit, organicJson, reviewMetrics };
         }),
       })),
       curve,

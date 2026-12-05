@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { fetchMapsSerp, fetchOrganicSerp, responseCost, resultItems } from "@/lib/dataforseo/client";
+import { normalizeOrganicResult, sourceObject } from "@/lib/marketing/competitor-source-data";
 import {
   generateTerritoryGrid,
   haversineMiles,
@@ -13,6 +14,7 @@ type JsonObject = Record<string, unknown>;
 export const COMPETITOR_GRID_SPACING_MILES = 2;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const numberValue = (value: unknown) => {
+  if (value == null || value === "" || typeof value === "boolean") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 };
@@ -188,7 +190,7 @@ export async function scanGridBatch(input: {
     where: { companyId: input.companyId, active: true },
   });
   if (!savedPointCount) await ensureTerritoryGrid(input.companyId);
-  const limit = Math.max(1, Math.min(40, input.limit ?? 20));
+  const limit = Math.max(1, Math.min(20, Math.floor(input.limit ?? 20)));
   const offset = Math.max(0, input.offset ?? 0);
   const [points, totalPoints, competitors] = await Promise.all([
     prisma.competitorGeoSearchPoint.findMany({
@@ -217,6 +219,7 @@ export async function scanGridBatch(input: {
   });
   let totalCost = 0;
   let failures = 0;
+  const failureReasons = new Set<string>();
 
   const processPoint = async (point: (typeof points)[number]) => {
     try {
@@ -233,10 +236,14 @@ export async function scanGridBatch(input: {
               latitude: point.latitude,
               longitude: point.longitude,
               depth: 20,
+              resolveRedirects: true,
+              timeoutMs: 60_000,
             });
       totalCost += responseCost(response);
       const rawItems = resultItems(response);
-      const items = input.surface === "ORGANIC" ? flattenOrganicItems(rawItems) : rawItems;
+      const items = input.surface === "ORGANIC"
+        ? flattenOrganicItems(rawItems.map((item) => sourceObject(normalizeOrganicResult(item))))
+        : rawItems;
       if (!items.length) return;
       await prisma.competitorLocalRanking.createMany({
         data: items.map((item, index) => {
@@ -276,8 +283,9 @@ export async function scanGridBatch(input: {
           };
         }),
       });
-    } catch {
+    } catch (error) {
       failures += 1;
+      if (error instanceof Error) failureReasons.add(error.message);
     }
   };
 
@@ -290,7 +298,7 @@ export async function scanGridBatch(input: {
       status: failures === points.length ? "FAILED" : failures ? "PARTIAL" : "COMPLETE",
       completedAt: new Date(),
       costUsd: totalCost,
-      errorMessage: failures ? `${failures} of ${points.length} searches failed` : null,
+      errorMessage: failures ? [`${failures} of ${points.length} searches failed`, ...failureReasons].join(". ") : null,
     },
   });
   return {

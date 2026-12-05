@@ -1,4 +1,4 @@
-import { safeOutboundFetch } from "@/lib/security/outbound-fetch";
+import { readResponseBufferLimited, safeOutboundFetch } from "@/lib/security/outbound-fetch";
 
 const DEFAULT_MAX_URLS = 400;
 const FETCH_TIMEOUT_MS = 12_000;
@@ -23,7 +23,7 @@ function extractLocUrls(xml: string): string[] {
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(xml)) !== null) {
     const value = match[1]?.trim();
-    if (value) urls.push(value);
+    if (value) urls.push(value.replace(/&amp;/g, "&"));
   }
   return urls;
 }
@@ -32,25 +32,21 @@ function isSitemapIndex(xml: string): boolean {
   return /<sitemapindex[\s>]/i.test(xml);
 }
 
-async function fetchXml(url: string, allowedHost: string): Promise<string | null> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+async function fetchXml(url: string, allowedHosts: string[], signal?: AbortSignal): Promise<string | null> {
   try {
     const res = await safeOutboundFetch(url, {
-      signal: controller.signal,
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]) : AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
         Accept: "application/xml,text/xml,*/*",
         "User-Agent": "StormCRM-SEO-Bot/1.0",
       },
       cache: "no-store",
-    }, { allowedHosts: [allowedHost] });
+    }, { allowedHosts });
     if (!res.ok) return null;
-    const text = await res.text();
+    const text = (await readResponseBufferLimited(res, 5_000_000)).toString("utf8");
     return text.trim() || null;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -62,6 +58,7 @@ export async function fetchSitemapPages(params: {
   websiteUrl: string | null;
   sitemapPaths?: string[];
   maxUrls?: number;
+  signal?: AbortSignal;
 }): Promise<SitemapPagesSnapshot | null> {
   const base = params.websiteUrl ? normalizeWebsiteBase(params.websiteUrl) : "";
   if (!base) return null;
@@ -71,6 +68,8 @@ export async function fetchSitemapPages(params: {
   } catch {
     return null;
   }
+  const bareHost = allowedHost.replace(/^www\./i, "");
+  const allowedHosts = [bareHost, `www.${bareHost}`];
 
   const candidates = [
     ...(params.sitemapPaths ?? []).map((path) => path.trim()).filter(Boolean),
@@ -88,17 +87,31 @@ export async function fetchSitemapPages(params: {
 
   const maxUrls = params.maxUrls ?? DEFAULT_MAX_URLS;
   const collected = new Set<string>();
+  const fetched = new Set<string>();
+  let incomplete = false;
   let sourceUrl = uniqueSources[0] ?? `${base}/sitemap.xml`;
 
   async function collectFromSitemap(sitemapUrl: string, depth: number): Promise<void> {
-    if (collected.size >= maxUrls || depth > 3) return;
-
-    const xml = await fetchXml(sitemapUrl, allowedHost);
+    if (fetched.has(sitemapUrl)) return;
+    if (collected.size >= maxUrls || depth > 3 || fetched.size >= 24 || params.signal?.aborted) {
+      incomplete = true;
+      return;
+    }
+    fetched.add(sitemapUrl);
+    const xml = await fetchXml(sitemapUrl, allowedHosts, params.signal);
     if (!xml) return;
 
     if (!sourceUrl) sourceUrl = sitemapUrl;
 
-    const locs = extractLocUrls(xml);
+    const locs = extractLocUrls(xml).flatMap((value) => {
+      try {
+        const url = new URL(value, sitemapUrl);
+        return allowedHosts.includes(url.hostname) && /^https?:$/.test(url.protocol) && !url.username && !url.password
+          ? [url.href] : [];
+      } catch {
+        return [];
+      }
+    });
     if (!locs.length) return;
 
     if (isSitemapIndex(xml)) {
@@ -131,7 +144,7 @@ export async function fetchSitemapPages(params: {
     sourceUrl,
     pageUrls,
     totalCount: pageUrls.length,
-    truncated: pageUrls.length >= maxUrls,
+    truncated: incomplete || pageUrls.length >= maxUrls,
   };
 }
 

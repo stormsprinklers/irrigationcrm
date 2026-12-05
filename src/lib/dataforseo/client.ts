@@ -43,10 +43,10 @@ function credentials() {
 async function request(
   path: string,
   init: RequestInit,
-  options: { allowPendingTask?: boolean } = {}
+  options: { allowPendingTask?: boolean; timeoutMs?: number } = {}
 ): Promise<DataForSeoResponse> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? REQUEST_TIMEOUT_MS);
   try {
     const response = await fetch(`${DATAFORSEO_BASE_URL}${path}`, {
       ...init,
@@ -62,18 +62,18 @@ async function request(
     if (!response.ok || (payload.status_code && payload.status_code !== 20000)) {
       throw new DataForSeoError(
         payload.status_message || `DataForSEO request failed (${response.status})`,
-        response.status
+        payload.status_code ?? response.status
       );
     }
     const failedTask = payload.tasks?.find(
       (task) =>
         task.status_code &&
-        ![20000, 20100, ...(options.allowPendingTask ? [40601, 40602] : [])].includes(
+        ![20000, 20100, ...(options.allowPendingTask ? [40106, 40601, 40602] : [])].includes(
           task.status_code
         )
     );
     if (failedTask) {
-      throw new DataForSeoError(failedTask.status_message || "DataForSEO task failed");
+      throw new DataForSeoError(failedTask.status_message || "DataForSEO task failed", failedTask.status_code);
     }
     return payload;
   } catch (error) {
@@ -160,18 +160,26 @@ export async function fetchMapsSerp(input: {
 
 export async function fetchOrganicSerp(input: {
   keyword: string;
-  latitude: number;
-  longitude: number;
   depth?: number;
-}) {
-  return dataForSeoPost("/v3/serp/google/organic/live/advanced", {
+  resolveRedirects?: boolean;
+  timeoutMs?: number;
+} & ({ latitude: number; longitude: number } | { locationName: string })) {
+  const location = "locationName" in input
+    ? { location_name: input.locationName }
+    : { location_coordinate: `${input.latitude.toFixed(7)},${input.longitude.toFixed(7)},200` };
+  const task = {
     keyword: input.keyword,
-    location_coordinate: `${input.latitude.toFixed(7)},${input.longitude.toFixed(7)},200`,
+    ...location,
     language_code: "en",
     device: "mobile",
     os: "android",
     depth: input.depth ?? 20,
-  });
+    resolve_goto_urls: input.resolveRedirects ?? false,
+  };
+  return request("/v3/serp/google/organic/live/advanced", {
+    method: "POST",
+    body: JSON.stringify([task]),
+  }, { timeoutMs: input.timeoutMs ?? (input.resolveRedirects ? 265_000 : undefined) });
 }
 
 export async function fetchBacklinkSummary(domain: string) {
@@ -219,6 +227,6 @@ export async function getReviewTask(taskId: string) {
   return request(
     `/v3/business_data/google/reviews/task_get/${taskId}`,
     { method: "GET" },
-    { allowPendingTask: true }
+    { allowPendingTask: true, timeoutMs: 15_000 }
   );
 }

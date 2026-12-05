@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { scanGridBatch } from "@/lib/marketing/competitor-grid";
 
+export const maxDuration = 300;
+
 export async function POST(request: NextRequest) {
   try {
     const user = await requireSessionUser(request);

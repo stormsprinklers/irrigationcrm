@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { fetchMapsSerp } from "@/lib/dataforseo/client";
+import { fetchMapsSerp, fetchOrganicSerp } from "@/lib/dataforseo/client";
 
-test("uses a Maps URL for coordinate searches", async () => {
+test("uses a Maps URL for grid searches and a named location with redirect resolution for branded audits", async () => {
   const originalFetch = globalThis.fetch;
   const originalLogin = process.env.DATAFORSEO_LOGIN;
   const originalPassword = process.env.DATAFORSEO_PASSWORD;
-  let requestBody: unknown;
+  const tasks: Array<Record<string, unknown>> = [];
 
   process.env.DATAFORSEO_LOGIN = "test-login";
   process.env.DATAFORSEO_PASSWORD = "test-password";
   globalThis.fetch = (async (_input, init) => {
-    requestBody = JSON.parse(String(init?.body));
+    tasks.push(...JSON.parse(String(init?.body)));
     return new Response(JSON.stringify({ status_code: 20000, tasks: [] }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -29,6 +29,11 @@ test("uses a Maps URL for coordinate searches", async () => {
       searchPlaces: true,
       searchThisArea: false,
     });
+    await fetchOrganicSerp({
+      keyword: "Pure Irrigation Sprinkler Repair",
+      locationName: "Saratoga Springs,Utah,United States",
+      resolveRedirects: true,
+    });
   } finally {
     globalThis.fetch = originalFetch;
     if (originalLogin === undefined) delete process.env.DATAFORSEO_LOGIN;
@@ -37,7 +42,7 @@ test("uses a Maps URL for coordinate searches", async () => {
     else process.env.DATAFORSEO_PASSWORD = originalPassword;
   }
 
-  const task = (requestBody as Array<Record<string, unknown>>)[0];
+  const [task, organic] = tasks;
   assert.equal(task.location_coordinate, undefined);
   assert.equal(
     task.url,
@@ -45,4 +50,7 @@ test("uses a Maps URL for coordinate searches", async () => {
   );
   assert.equal(task.search_places, true);
   assert.equal(task.search_this_area, false);
+  assert.equal(organic.location_coordinate, undefined);
+  assert.equal(organic.location_name, "Saratoga Springs,Utah,United States");
+  assert.equal(organic.resolve_goto_urls, true);
 });
