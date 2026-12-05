@@ -1,4 +1,5 @@
 export type GeoPoint = { latitude: number; longitude: number; label?: string };
+export type CoveragePoint = GeoPoint & { coverage: "current" | "added" | "below-threshold" };
 
 const EARTH_RADIUS_MILES = 3958.7613;
 
@@ -147,7 +148,7 @@ export function simulateIncrementalCoverage(input: {
   let proposedCovered = 0;
   let incrementalCovered = 0;
   let totalProbabilityLift = 0;
-  for (const point of input.grid) {
+  const points = input.grid.map((point): CoveragePoint => {
     const baseline = input.currentLocations.length
       ? Math.max(
           ...input.currentLocations.map((location) =>
@@ -164,8 +165,15 @@ export function simulateIncrementalCoverage(input: {
     if (combined >= threshold) proposedCovered += 1;
     if (baseline < threshold && combined >= threshold) incrementalCovered += 1;
     totalProbabilityLift += combined - baseline;
-  }
+    return {
+      ...point,
+      coverage: baseline >= threshold ? "current" : combined >= threshold ? "added" : "below-threshold",
+    };
+  });
   return {
+    points,
+    threshold,
+    observations: input.curve.reduce((sum, row) => sum + row.observations, 0),
     gridPoints: input.grid.length,
     baselineCovered,
     proposedCovered,

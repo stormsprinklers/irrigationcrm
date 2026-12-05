@@ -4,46 +4,46 @@ import { simulateIncrementalCoverage } from "@/lib/marketing/competitor-geo";
 import {
   COMPETITOR_GRID_SPACING_MILES,
   distanceRankingCurve,
-  ensureTerritoryGrid,
-  gridPoints,
+  previewTerritoryGrid,
 } from "@/lib/marketing/competitor-grid";
 
 export async function POST(request: NextRequest) {
   try {
     const user = await requireSessionUser(request);
     const body = await request.json();
-    const latitude = Number(body.latitude);
-    const longitude = Number(body.longitude);
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    const proposed = readLocation(body);
+    if (!proposed) {
       return badRequestResponse("Proposed latitude and longitude are required");
     }
     const currentLocations = Array.isArray(body.currentLocations)
-      ? body.currentLocations
-          .map((location: { latitude?: unknown; longitude?: unknown }) => ({
-            latitude: Number(location.latitude),
-            longitude: Number(location.longitude),
-          }))
-          .filter(
-            (location: { latitude: number; longitude: number }) =>
-              Number.isFinite(location.latitude) && Number.isFinite(location.longitude)
-          )
+      ? body.currentLocations.map(readLocation).filter((location: ReturnType<typeof readLocation>) => location !== null)
       : [];
-    await ensureTerritoryGrid(user.companyId);
-    const [grid, curve] = await Promise.all([
-      gridPoints(user.companyId),
+    const [territory, curve] = await Promise.all([
+      previewTerritoryGrid(user.companyId),
       distanceRankingCurve(user.companyId),
     ]);
-    if (!grid.length) return badRequestResponse("Generate the two-mile territory grid first");
+    if (!territory.points.length) return badRequestResponse("Add tracked SEO cities or service-area ZIPs first");
     return NextResponse.json(
       simulateIncrementalCoverage({
-        grid,
+        grid: territory.points,
         currentLocations,
-        proposedLocation: { latitude, longitude },
+        proposedLocation: proposed,
         curve,
         spacingMiles: COMPETITOR_GRID_SPACING_MILES,
       })
     );
-  } catch {
-    return unauthorizedResponse();
+  } catch (error) {
+    if (error instanceof Error && error.message === "Unauthorized") return unauthorizedResponse();
+    console.error("Unable to estimate GBP coverage", error);
+    return NextResponse.json({ error: "Unable to estimate GBP coverage" }, { status: 500 });
   }
+}
+
+function readLocation(value: unknown) {
+  if (!value || typeof value !== "object" || !("latitude" in value) || !("longitude" in value)) return null;
+  const coordinate = (raw: unknown) =>
+    typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
+  const latitude = coordinate(value.latitude);
+  const longitude = coordinate(value.longitude);
+  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : null;
 }

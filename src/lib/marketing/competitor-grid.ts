@@ -306,43 +306,45 @@ export async function scanGridBatch(input: {
 
 export async function distanceRankingCurve(companyId: string) {
   const rankings = await prisma.competitorLocalRanking.findMany({
-    where: { competitor: { companyId } },
+    where: {
+      competitor: { companyId },
+      run: { companyId, surface: "MAPS" },
+      isPaid: false,
+      rankGroup: { gt: 0 },
+    },
     select: {
       rankGroup: true,
+      placeId: true,
+      cid: true,
+      businessLatitude: true,
+      businessLongitude: true,
       point: { select: { latitude: true, longitude: true } },
       competitor: {
         select: {
-          id: true,
-          name: true,
           profiles: {
-            where: { isPrimary: true },
-            take: 1,
-            select: { latitude: true, longitude: true },
+            select: { placeId: true, cid: true, latitude: true, longitude: true },
           },
         },
       },
     },
   });
   const observations = rankings.flatMap((ranking) => {
-    const location = ranking.competitor?.profiles[0];
-    if (location?.latitude == null || location.longitude == null) return [];
+    const profiles = ranking.competitor?.profiles ?? [];
+    const location = profiles.find((profile) =>
+      (ranking.placeId && profile.placeId === ranking.placeId) ||
+      (ranking.cid && profile.cid === ranking.cid)
+    ) ?? (profiles.length === 1 ? profiles[0] : undefined);
+    const hasListingCoordinates = ranking.businessLatitude != null && ranking.businessLongitude != null &&
+      (ranking.businessLatitude !== 0 || ranking.businessLongitude !== 0);
+    const latitude = hasListingCoordinates ? ranking.businessLatitude : location?.latitude;
+    const longitude = hasListingCoordinates ? ranking.businessLongitude : location?.longitude;
+    if (latitude == null || longitude == null || (latitude === 0 && longitude === 0)) return [];
     return [
       {
-        distanceMiles: haversineMiles(ranking.point, {
-          latitude: location.latitude,
-          longitude: location.longitude,
-        }),
+        distanceMiles: haversineMiles(ranking.point, { latitude, longitude }),
         rank: ranking.rankGroup,
       },
     ];
   });
   return topThreeProbabilityByDistance(observations);
-}
-
-export async function gridPoints(companyId: string): Promise<GeoPoint[]> {
-  return prisma.competitorGeoSearchPoint.findMany({
-    where: { companyId, active: true },
-    select: { latitude: true, longitude: true },
-    orderBy: { id: "asc" },
-  });
 }

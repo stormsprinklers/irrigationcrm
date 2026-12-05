@@ -65,7 +65,15 @@ export async function GET() {
     ]);
     return NextResponse.json({
       configured: dataForSeoConfigured(),
-      competitors,
+      competitors: competitors.map((competitor) => ({
+        ...competitor,
+        auditSnapshots: competitor.auditSnapshots.map((audit) => {
+          const metrics = audit.reviewMetrics;
+          if (!metrics || typeof metrics !== "object" || Array.isArray(metrics)) return audit;
+          const { reviewDetails: _reviewDetails, ...reviewMetrics } = metrics;
+          return { ...audit, reviewMetrics };
+        }),
+      })),
       curve,
       recentRuns,
       grid: {

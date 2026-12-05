@@ -54,4 +54,6 @@ test("placement simulation counts newly covered square-mile cells", () => {
   });
   assert.equal(result.incrementalCovered, 1);
   assert.equal(result.incrementalSquareMiles, 4);
+  assert.deepEqual(result.points.map((point) => point.coverage), ["added", "below-threshold"]);
+  assert.equal(result.observations, 2);
 });

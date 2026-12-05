@@ -98,7 +98,7 @@ function websiteStructure(snapshot: Awaited<ReturnType<typeof fetchSitemapPages>
     sourceUrl: snapshot.sourceUrl,
     totalPages: snapshot.totalCount,
     truncated: snapshot.truncated,
-    topPages: snapshot.pageUrls.slice(0, 150),
+    topPages: snapshot.pageUrls,
     sections: [...sections.entries()]
       .map(([name, pages]) => ({ name, pages }))
       .sort((a, b) => b.pages - a.pages),
@@ -497,7 +497,7 @@ export async function refreshCompetitorReviews(
   }
   const updated = await prisma.competitorAuditSnapshot.update({
     where: { id: audit.id },
-    data: { reviewMetrics: json({ ...metrics, status: "COMPLETE", taskId }) },
+    data: { reviewMetrics: json({ ...metrics, status: "COMPLETE", taskId, reviewDetails: items }) },
   });
   return { ready: true, audit: updated };
 }

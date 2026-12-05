@@ -32,6 +32,7 @@ import { nativeSelectClassName } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { haversineMiles, type simulateIncrementalCoverage } from "@/lib/marketing/competitor-geo";
 
 type JsonObject = Record<string, unknown>;
 type Profile = {
@@ -127,15 +128,12 @@ const compact = (value: number | null | undefined) =>
   value === null || value === undefined ? "—" : new Intl.NumberFormat("en-US", { notation: "compact" }).format(value);
 const pointKey = (point: CompetitorMapPoint) =>
   `${point.latitude.toFixed(5)},${point.longitude.toFixed(5)}`;
-const milesBetween = (a: CompetitorMapPoint, b: CompetitorMapPoint) => {
-  const radians = (degrees: number) => (degrees * Math.PI) / 180;
-  const deltaLat = radians(b.latitude - a.latitude);
-  const deltaLng = radians(b.longitude - a.longitude);
-  const value =
-    Math.sin(deltaLat / 2) ** 2 +
-    Math.cos(radians(a.latitude)) * Math.cos(radians(b.latitude)) * Math.sin(deltaLng / 2) ** 2;
-  return 2 * 3958.7613 * Math.asin(Math.sqrt(value));
-};
+
+function officePoint(latitude: string, longitude: string) {
+  if (!latitude.trim() || !longitude.trim()) return null;
+  const point = { latitude: Number(latitude), longitude: Number(longitude) };
+  return Math.abs(point.latitude) <= 90 && Math.abs(point.longitude) <= 180 ? point : null;
+}
 
 export function CompetitorAnalysisDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -146,17 +144,18 @@ export function CompetitorAnalysisDashboard() {
   const [availableGridPoints, setAvailableGridPoints] = useState<CompetitorMapPoint[]>([]);
   const [gridPoints, setGridPoints] = useState<CompetitorMapPoint[]>([]);
   const [gridDirty, setGridDirty] = useState(false);
-  const [mapMode, setMapMode] = useState<CompetitorMapMode>(null);
+  const [mapView, setMapView] = useState<"compare" | "scan">("compare");
+  const [mapMode, setMapMode] = useState<CompetitorMapMode>("proposed");
   const [radiusCenter, setRadiusCenter] = useState<CompetitorMapPoint | null>(null);
   const [radiusMiles, setRadiusMiles] = useState(10);
   const [keyword, setKeyword] = useState("sprinkler repair near me");
   const [surface, setSurface] = useState<"MAPS" | "ORGANIC">("MAPS");
-  const [scanOffset, setScanOffset] = useState(0);
+  const [scanOffset, setScanOffset] = useState<number | null>(0);
   const [discovery, setDiscovery] = useState({ keyword: "sprinkler repair near me", latitude: "40.39", longitude: "-111.85" });
   const [discoveryResults, setDiscoveryResults] = useState<JsonObject[]>([]);
   const [locationTargetId, setLocationTargetId] = useState("");
-  const [simulator, setSimulator] = useState({ currentLatitude: "", currentLongitude: "", latitude: "40.39", longitude: "-111.85" });
-  const [simulation, setSimulation] = useState<JsonObject | null>(null);
+  const [simulator, setSimulator] = useState({ currentLatitude: "", currentLongitude: "", latitude: "", longitude: "" });
+  const [simulation, setSimulation] = useState<ReturnType<typeof simulateIncrementalCoverage> | null>(null);
 
   const load = useCallback(async () => {
     const response = await fetch("/api/marketing/competitors", { cache: "no-store" });
@@ -255,60 +254,28 @@ export function CompetitorAnalysisDashboard() {
     }
   };
 
-  const loadGridPreview = async () => {
-    try {
-      const payload = await request("map", "/api/marketing/competitors/grid");
-      setAvailableGridPoints(payload.points ?? []);
-      setMapMode("select");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to build grid preview");
-    }
-  };
-
-  const generateGrid = async () => {
-    try {
-      const payload = await request("grid", "/api/marketing/competitors/grid", { method: "POST" });
-      const gridResponse = await fetch("/api/marketing/competitors/grid", { cache: "no-store" });
-      const gridPayload = await gridResponse.json();
-      setAvailableGridPoints(gridPayload.points ?? []);
-      setGridPoints(gridPayload.savedPoints ?? []);
-      setGridDirty(false);
-      await load();
-      toast.success(`${payload.pointCount} two-mile search points ready`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to generate grid");
-    }
-  };
-
-  const saveSelectedGrid = async () => {
-    try {
-      const payload = await request("save-grid", "/api/marketing/competitors/grid", {
-        method: "POST",
-        body: JSON.stringify({ points: gridPoints }),
-      });
-      setGridDirty(false);
-      setScanOffset(0);
-      await load();
-      toast.success(`${payload.pointCount} selected scan points saved`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to save selected points");
-    }
-  };
-
   const scanBatch = async () => {
-    if (gridDirty) {
-      toast.error("Save the selected map points before scanning");
-      return;
-    }
-    if (!window.confirm(`Run ${surface} searches for up to 20 grid points? This uses paid DataForSEO API calls.`)) return;
+    if (scanOffset === null || !gridPoints.length) return;
+    const count = Math.min(20, gridPoints.length - scanOffset);
+    const searchType = surface === "MAPS" ? "Google Maps" : "Google Search";
+    if (!window.confirm(`Run ${count} paid DataForSEO ${searchType} searches for “${keyword.trim()}”?`)) return;
     try {
+      if (gridDirty) {
+        await request("save-grid", "/api/marketing/competitors/grid", {
+          method: "POST",
+          body: JSON.stringify({ points: gridPoints }),
+        });
+        setGridDirty(false);
+      }
       const payload = await request("scan", "/api/marketing/competitors/scan", {
         method: "POST",
         body: JSON.stringify({ keyword, surface, offset: scanOffset, limit: 20 }),
       });
-      setScanOffset(payload.nextOffset ?? 0);
+      setScanOffset(payload.failures === payload.processed ? scanOffset : payload.nextOffset);
       await load();
-      toast.success(`Scanned ${payload.processed} points; API cost $${Number(payload.costUsd || 0).toFixed(4)}`);
+      const cost = `$${Number(payload.costUsd || 0).toFixed(4)}`;
+      if (payload.failures) toast.warning(`${payload.failures} of ${payload.processed} searches failed. API cost ${cost}.`);
+      else toast.success(`Scanned ${payload.processed} points. API cost ${cost}.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Grid scan failed");
     }
@@ -316,6 +283,7 @@ export function CompetitorAnalysisDashboard() {
 
   const handleMapClick = useCallback(
     (point: CompetitorMapPoint) => {
+      if (busy === "simulate" || busy === "scan" || busy === "save-grid") return;
       const latitude = point.latitude.toFixed(7);
       const longitude = point.longitude.toFixed(7);
       if (mapMode === "current") {
@@ -324,16 +292,20 @@ export function CompetitorAnalysisDashboard() {
           currentLatitude: latitude,
           currentLongitude: longitude,
         }));
+        setSimulation(null);
+        setMapMode("proposed");
       } else if (mapMode === "proposed") {
         setSimulator((value) => ({ ...value, latitude, longitude }));
+        setSimulation(null);
       } else if (mapMode === "radius") {
         setRadiusCenter({ latitude: Number(latitude), longitude: Number(longitude) });
       }
     },
-    [mapMode]
+    [busy, mapMode]
   );
 
   const handleGridPointClick = useCallback((index: number) => {
+    if (busy === "scan" || busy === "save-grid") return;
     const point = availableGridPoints[index];
     if (!point) return;
     setGridPoints((value) => {
@@ -344,30 +316,18 @@ export function CompetitorAnalysisDashboard() {
         : [...value, point];
     });
     setGridDirty(true);
-  }, [availableGridPoints]);
+    setScanOffset(0);
+  }, [availableGridPoints, busy]);
 
-  const selectRadiusPoints = (replace: boolean) => {
-    if (!radiusCenter) {
-      toast.error("Choose the radius center on the map first");
-      setMapMode("radius");
-      return;
-    }
-    const matches = availableGridPoints.filter(
-      (point) => milesBetween(radiusCenter, point) <= radiusMiles
-    );
-    if (!matches.length) {
-      toast.error("No two-mile grid points fall inside that radius");
-      return;
-    }
-    setGridPoints((value) => {
-      if (replace) return matches;
-      const merged = new globalThis.Map(value.map((point) => [pointKey(point), point]));
-      for (const point of matches) merged.set(pointKey(point), point);
-      return [...merged.values()];
-    });
+  const radiusPoints = useMemo(() => radiusCenter ? availableGridPoints.filter(
+    (point) => haversineMiles(radiusCenter, point) <= radiusMiles
+  ) : [], [availableGridPoints, radiusCenter, radiusMiles]);
+
+  const selectScanPoints = (points: CompetitorMapPoint[]) => {
+    setGridPoints(points);
     setGridDirty(true);
+    setScanOffset(0);
     setMapMode("select");
-    toast.success(`${matches.length} grid points selected inside the radius`);
   };
 
   const discover = async () => {
@@ -411,76 +371,18 @@ export function CompetitorAnalysisDashboard() {
     }
   };
 
-  const exportCompetitorsCsv = () => {
-    if (!data) return;
-    const headers = [
-      "competitor_name", "competitor_website", "competitor_domain", "gbp_location_name",
-      "place_id", "cid", "address", "latitude", "longitude", "category", "phone",
-      "rating", "reviews", "photos", "services", "audit_status", "audit_date",
-      "domain_rank_0_1000", "backlinks", "referring_domains", "broken_backlinks",
-      "organic_results", "audit_cost_usd", "audit_errors",
-    ];
-    const csvCell = (value: unknown) => {
-      const raw = value === null || value === undefined ? "" : String(value);
-      return `"${raw.replace(/"/g, '""')}"`;
-    };
-    const rows = data.competitors.flatMap((competitor) => {
-      const audit = competitor.auditSnapshots[0];
-      const backlink = competitor.backlinkSnapshots[0];
-      const profiles: Array<Profile | null> = competitor.profiles.length
-        ? competitor.profiles
-        : [null];
-      return profiles.map((profile) => {
-        const snapshot = profile?.snapshots[0];
-        return [
-          competitor.name,
-          competitor.websiteUrl,
-          competitor.domain,
-          profile?.title,
-          profile?.placeId,
-          profile?.cid,
-          profile?.address,
-          profile?.latitude,
-          profile?.longitude,
-          profile?.primaryCategory,
-          profile?.phone,
-          snapshot?.rating,
-          snapshot?.reviewCount,
-          snapshot?.totalPhotos,
-          profile?.services.map((service) => service.name).join(" | "),
-          audit?.status,
-          audit?.capturedAt,
-          backlink?.rank,
-          backlink?.backlinks,
-          backlink?.referringDomains,
-          backlink?.brokenBacklinks,
-          asArray(audit?.organicJson).length,
-          audit?.costUsd,
-          audit?.errorMessage,
-        ];
-      });
-    });
-    const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `competitor-analysis-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  const proposed = officePoint(simulator.latitude, simulator.longitude);
+  const current = officePoint(simulator.currentLatitude, simulator.currentLongitude);
+  const hasInvalidCurrent = Boolean(simulator.currentLatitude || simulator.currentLongitude) && !current;
 
   const simulate = async () => {
-    const currentLocations =
-      simulator.currentLatitude && simulator.currentLongitude
-        ? [{ latitude: simulator.currentLatitude, longitude: simulator.currentLongitude }]
-        : [];
+    if (!proposed || hasInvalidCurrent) return;
     try {
       const payload = await request("simulate", "/api/marketing/competitors/simulate", {
         method: "POST",
         body: JSON.stringify({
-          latitude: simulator.latitude,
-          longitude: simulator.longitude,
-          currentLocations,
+          ...proposed,
+          currentLocations: current ? [current] : [],
         }),
       });
       setSimulation(payload);
@@ -493,29 +395,19 @@ export function CompetitorAnalysisDashboard() {
     () =>
       (data?.competitors ?? []).flatMap((competitor) =>
         competitor.profiles
-          .filter((profile) => profile.latitude !== null && profile.longitude !== null)
+          .filter((profile) => profile.latitude !== null && profile.longitude !== null &&
+            (profile.latitude !== 0 || profile.longitude !== 0))
           .map((profile) => ({
-            name: competitor.name,
+            name: profile.title,
             latitude: profile.latitude!,
             longitude: profile.longitude!,
           }))
       ),
     [data]
   );
-  const proposed =
-    Number.isFinite(Number(simulator.latitude)) && Number.isFinite(Number(simulator.longitude))
-      ? { latitude: Number(simulator.latitude), longitude: Number(simulator.longitude) }
-      : null;
-  const current =
-    Number.isFinite(Number(simulator.currentLatitude)) &&
-    Number.isFinite(Number(simulator.currentLongitude)) &&
-    simulator.currentLatitude !== "" &&
-    simulator.currentLongitude !== ""
-      ? {
-          latitude: Number(simulator.currentLatitude),
-          longitude: Number(simulator.currentLongitude),
-        }
-      : null;
+  const comparing = mapView === "compare";
+  const scanLocked = busy === "scan" || busy === "save-grid";
+  const nextScanCount = scanOffset === null ? 0 : Math.min(20, gridPoints.length - scanOffset);
 
   if (loading) {
     return <div className="flex min-h-[300px] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
@@ -535,7 +427,14 @@ export function CompetitorAnalysisDashboard() {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
-          <CardHeader className="flex flex-row items-start justify-between gap-4"><div><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" />Tracked competitors</CardTitle><CardDescription>Add up to ten brands. A brand may have multiple GBP locations.</CardDescription></div><Button variant="outline" size="sm" disabled={!data.competitors.length} onClick={exportCompetitorsCsv}><Download className="mr-2 h-4 w-4" />Export CSV</Button></CardHeader>
+          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
+            <div><CardTitle className="flex items-center gap-2"><Building2 className="h-5 w-5" />Tracked competitors</CardTitle><CardDescription>Add up to ten brands. A brand may have multiple GBP locations.</CardDescription></div>
+            {data.competitors.length > 0 && (
+              <Button variant="outline" size="sm" asChild>
+                <a href="/api/marketing/competitors/export" download><Download className="mr-2 h-4 w-4" />Download full audit CSV</a>
+              </Button>
+            )}
+          </CardHeader>
           <CardContent>
             <form onSubmit={addCompetitor} className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
               <Input required placeholder="Competitor name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -574,55 +473,173 @@ export function CompetitorAnalysisDashboard() {
         <Card className="border-dashed"><CardContent className="py-10 text-center text-sm text-muted-foreground">Add a competitor or use local discovery below to begin.</CardContent></Card>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card>
+      <Card>
           <CardHeader><CardTitle className="flex items-center gap-2"><Search className="h-5 w-5" />Local competitor discovery</CardTitle><CardDescription>Search Google Maps from a precise coordinate, then add matching businesses above.</CardDescription></CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-2 sm:grid-cols-4"><Input value={discovery.keyword} onChange={(e) => setDiscovery({ ...discovery, keyword: e.target.value })} className="sm:col-span-2" /><Input value={discovery.latitude} onChange={(e) => setDiscovery({ ...discovery, latitude: e.target.value })} placeholder="Latitude" /><Input value={discovery.longitude} onChange={(e) => setDiscovery({ ...discovery, longitude: e.target.value })} placeholder="Longitude" /></div>
             <Button variant="outline" disabled={!data.configured || busy === "discover"} onClick={discover}>{busy === "discover" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Radar className="mr-2 h-4 w-4" />}Discover competitors</Button>
             {discoveryResults.length ? <><div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-3"><span className="text-xs font-medium">Assign a found GBP to:</span><select className={nativeSelectClassName} value={locationTargetId} onChange={(event) => setLocationTargetId(event.target.value)}><option value="">Choose competitor</option>{data.competitors.map((competitor) => <option key={competitor.id} value={competitor.id}>{competitor.name}</option>)}</select></div><div className="max-h-80 divide-y overflow-auto rounded-md border">{discoveryResults.slice(0, 20).map((result, index) => <div key={`${text(result.place_id)}-${index}`} className="flex items-center justify-between gap-3 p-3 text-sm"><div><p className="font-medium">{text(result.title)}</p><p className="text-xs text-muted-foreground">Rank {number(result.rank_group) ?? index + 1} · {text(result.address)}</p></div><div className="flex gap-1"><Button size="sm" variant="outline" disabled={!locationTargetId || busy === "add-location"} onClick={() => addDiscoveredLocation(result)}>Add location</Button><Button size="sm" variant="ghost" disabled={data.competitors.length >= 10} onClick={() => addDiscovered(result)}>New competitor</Button></div></div>)}</div></> : null}
           </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader><CardTitle>Distance vs. top-three probability</CardTitle><CardDescription>Observed from saved competitor rankings. Empty bands use a conservative decay model only during simulation.</CardDescription></CardHeader>
-          <CardContent className="space-y-3">{data.curve.map((row) => <div key={row.label} className="grid grid-cols-[72px_1fr_72px] items-center gap-3 text-sm"><span>{row.label}</span><div className="h-3 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${(row.probability ?? 0) * 100}%` }} /></div><span className="text-right text-muted-foreground">{percent(row.probability)} <span className="text-[10px]">({row.observations})</span></span></div>)}</CardContent>
-        </Card>
-      </div>
+      </Card>
 
       <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><Map className="h-5 w-5" />GBP location placement simulator</CardTitle><CardDescription>Select the pre-generated two-mile points individually, or choose a center and radius to select the grid points inside it. Empty map clicks never create scan points.</CardDescription></CardHeader>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Map className="h-5 w-5" />Google Maps coverage planner</CardTitle>
+          <CardDescription>See where adding a Google Business Profile location could improve your chances of ranking in the Google Maps top three.</CardDescription>
+        </CardHeader>
         <CardContent className="space-y-5">
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" disabled={busy === "map"} onClick={loadGridPreview}>Show automatic two-mile grid</Button>
-            <Button variant="outline" disabled={busy === "grid"} onClick={generateGrid}>Select and save entire grid</Button>
-            <Button disabled={busy === "save-grid" || !gridPoints.length || !gridDirty} onClick={saveSelectedGrid}>Save {gridPoints.length} selected points</Button>
-            <Button variant="ghost" disabled={!gridPoints.length} onClick={() => { setGridPoints([]); setGridDirty(true); setMapMode("select"); }}>Clear selection</Button>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Coverage planner task">
+            <Button size="sm" variant={comparing ? "secondary" : "ghost"} aria-pressed={comparing} onClick={() => { setMapView("compare"); setMapMode("proposed"); }}>Compare office locations</Button>
+            <Button size="sm" variant={comparing ? "ghost" : "secondary"} aria-pressed={!comparing} onClick={() => { setMapView("scan"); setMapMode("select"); }}>Scan Google rankings</Button>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium">Map click mode:</span>
-            <Button size="sm" variant={mapMode === "select" ? "default" : "outline"} onClick={() => setMapMode(mapMode === "select" ? null : "select")}>Select grid points</Button>
-            <Button size="sm" variant={mapMode === "radius" ? "default" : "outline"} onClick={() => setMapMode(mapMode === "radius" ? null : "radius")}>Choose radius center</Button>
-            <Button size="sm" variant={mapMode === "current" ? "default" : "outline"} onClick={() => setMapMode(mapMode === "current" ? null : "current")}>Set current office</Button>
-            <Button size="sm" variant={mapMode === "proposed" ? "default" : "outline"} onClick={() => setMapMode(mapMode === "proposed" ? null : "proposed")}>Set proposed office</Button>
-            <span className="text-xs text-muted-foreground">{gridPoints.length} of {availableGridPoints.length} grid points selected{gridDirty ? " · unsaved changes" : ` · ${data.grid.selectionMode.toLowerCase()} set saved`}</span>
-          </div>
-          <div className="flex flex-wrap items-end gap-2 rounded-lg border bg-muted/20 p-3">
-            <div><p className="mb-1 text-xs font-medium text-muted-foreground">Selection radius (miles)</p><Input className="w-36" type="number" min={1} max={100} value={radiusMiles} onChange={(event) => setRadiusMiles(Math.max(1, Number(event.target.value) || 1))} /></div>
-            <Button variant="outline" disabled={!availableGridPoints.length} onClick={() => selectRadiusPoints(false)}>Add points in radius</Button>
-            <Button variant="outline" disabled={!availableGridPoints.length} onClick={() => selectRadiusPoints(true)}>Only points in radius</Button>
-            <span className="pb-2 text-xs text-muted-foreground">{radiusCenter ? `Center: ${radiusCenter.latitude.toFixed(4)}, ${radiusCenter.longitude.toFixed(4)}` : "Click Choose radius center, then click the map."}</span>
-          </div>
-          {data.grid.capped ? <p className="text-xs text-amber-700">The preview reached the 2,500-point safety cap. Narrow the tracked territory before scanning every point.</p> : null}
-          <div className="grid gap-3 lg:grid-cols-[1fr_170px_160px_auto]"><Input value={keyword} onChange={(e) => setKeyword(e.target.value)} /><select className={nativeSelectClassName} value={surface} onChange={(e) => setSurface(e.target.value as "MAPS" | "ORGANIC")}><option value="MAPS">Google Maps</option><option value="ORGANIC">Google Organic</option></select><Input type="number" min={0} value={scanOffset} onChange={(e) => setScanOffset(Number(e.target.value) || 0)} aria-label="Scan offset" /><Button disabled={!data.configured || !data.grid.savedPointCount || gridDirty || busy === "scan"} onClick={scanBatch}>{busy === "scan" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Scan next 20</Button></div>
-          <CompetitorGridMap points={availableGridPoints} selectedPoints={gridPoints} competitorLocations={competitorLocations} currentLocation={current} proposedLocation={proposed} radiusCenter={radiusCenter} radiusMiles={radiusMiles} interactionMode={mapMode} onMapClick={handleMapClick} onPointClick={handleGridPointClick} />
-          <div className="grid gap-4 lg:grid-cols-[1fr_1fr_auto]"><div><p className="mb-1 text-xs font-medium text-muted-foreground">Current office (optional)</p><div className="grid grid-cols-2 gap-2"><Input placeholder="Latitude" value={simulator.currentLatitude} onChange={(e) => setSimulator({ ...simulator, currentLatitude: e.target.value })} /><Input placeholder="Longitude" value={simulator.currentLongitude} onChange={(e) => setSimulator({ ...simulator, currentLongitude: e.target.value })} /></div></div><div><p className="mb-1 text-xs font-medium text-muted-foreground">Proposed office</p><div className="grid grid-cols-2 gap-2"><Input placeholder="Latitude" value={simulator.latitude} onChange={(e) => setSimulator({ ...simulator, latitude: e.target.value })} /><Input placeholder="Longitude" value={simulator.longitude} onChange={(e) => setSimulator({ ...simulator, longitude: e.target.value })} /></div></div><Button className="self-end" disabled={busy === "simulate" || !data.grid.savedPointCount || gridDirty} onClick={simulate}><MapPin className="mr-2 h-4 w-4" />Simulate placement</Button></div>
-          {simulation ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><Metric label="Grid points" value={compact(number(simulation.gridPoints))} /><Metric label="Current coverage" value={compact(number(simulation.baselineCovered))} /><Metric label="Proposed coverage" value={compact(number(simulation.proposedCovered))} /><Metric label="Incremental sq. mi." value={compact(number(simulation.incrementalSquareMiles))} /><Metric label="Mean probability lift" value={percent(number(simulation.meanProbabilityLift))} /></div> : null}
-          {data.recentRuns.length ? <div><h3 className="mb-2 text-sm font-medium">Recent scan batches</h3><Table><TableHeader><TableRow><TableHead>Keyword</TableHead><TableHead>Surface</TableHead><TableHead>Points</TableHead><TableHead>Status</TableHead><TableHead>Cost</TableHead><TableHead>Run</TableHead></TableRow></TableHeader><TableBody>{data.recentRuns.map((run) => <TableRow key={run.id}><TableCell>{run.keyword}</TableCell><TableCell>{run.surface}</TableCell><TableCell>{run.pointCount}</TableCell><TableCell><Badge variant="outline">{run.status}</Badge></TableCell><TableCell>${Number(run.costUsd || 0).toFixed(4)}</TableCell><TableCell>{format(new Date(run.createdAt), "MMM d, h:mm a")}</TableCell></TableRow>)}</TableBody></Table></div> : null}
+          {comparing ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/20 p-3">
+              <p className="w-full text-sm" role="status">
+                {mapMode === "current" ? "Click the map to pin your current office." : proposed ? "Click another spot to move the proposed office, or estimate coverage." : "Click the map to pin a proposed office. Add your current office for a comparison."}
+              </p>
+              {mapMode === "current" ? (
+                <Button size="sm" variant="outline" onClick={() => setMapMode("proposed")}>Cancel</Button>
+              ) : (
+                <Button size="sm" variant="outline" disabled={busy === "simulate"} onClick={() => setMapMode("current")}>{current ? "Move current office" : "Add current office"}</Button>
+              )}
+              {current && <Button size="sm" variant="ghost" disabled={busy === "simulate"} onClick={() => {
+                setSimulator((value) => ({ ...value, currentLatitude: "", currentLongitude: "" }));
+                setSimulation(null);
+                setMapMode("proposed");
+              }}>Remove current office</Button>}
+              <Button size="sm" className="sm:ml-auto" disabled={!proposed || hasInvalidCurrent || !availableGridPoints.length || busy === "simulate" || mapMode === "current"} onClick={simulate}>
+                {busy === "simulate" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <MapPin className="mr-2 h-4 w-4" />}
+                Estimate coverage
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-md border bg-muted/20 p-3">
+              <p className="text-sm">Click existing two-mile dots to choose where Google searches run. Maps scans provide ranking data for the office estimate.</p>
+              <div className="flex flex-wrap items-end gap-2">
+                <Button size="sm" variant="outline" disabled={scanLocked || !availableGridPoints.length} onClick={() => selectScanPoints(availableGridPoints)}>Select all points</Button>
+                <Button size="sm" variant="ghost" disabled={scanLocked || !gridPoints.length} onClick={() => selectScanPoints([])}>Clear points</Button>
+                <Button size="sm" variant={mapMode === "radius" ? "secondary" : "outline"} disabled={scanLocked || !availableGridPoints.length} onClick={() => setMapMode(mapMode === "radius" ? "select" : "radius")}>
+                  {mapMode === "radius" ? "Back to selecting dots" : "Select within a radius"}
+                </Button>
+              </div>
+              {mapMode === "radius" && <div className="flex flex-wrap items-end gap-3">
+                <label className="space-y-1 text-xs font-medium">Radius in miles
+                  <Input className="h-8 w-28" type="number" min={1} max={100} value={radiusMiles} onChange={(event) => setRadiusMiles(Math.min(100, Math.max(1, Number(event.target.value) || 1)))} />
+                </label>
+                <Button size="sm" variant="outline" disabled={!radiusPoints.length} onClick={() => selectScanPoints(radiusPoints)}>Select {radiusPoints.length} points</Button>
+                <p className="pb-1 text-sm text-muted-foreground" role="status">{radiusCenter ? "Click the map again to move the center." : "Click the map to set the center of the circle."}</p>
+              </div>}
+            </div>
+          )}
+          {!availableGridPoints.length && <p className="text-sm text-muted-foreground">Add tracked SEO cities or service-area ZIPs to generate map points.</p>}
+          {data.grid.capped && <p className="text-sm text-amber-700">The service-area grid is limited to 2,500 points.</p>}
+          <CompetitorGridMap
+            points={availableGridPoints}
+            selectedPoints={gridPoints}
+            competitorLocations={competitorLocations}
+            currentLocation={comparing ? current : null}
+            proposedLocation={comparing ? proposed : null}
+            radiusCenter={!comparing && mapMode === "radius" ? radiusCenter : null}
+            radiusMiles={radiusMiles}
+            interactionMode={mapMode}
+            onMapClick={handleMapClick}
+            onPointClick={handleGridPointClick}
+            coveragePoints={comparing ? simulation?.points : undefined}
+            showGrid={!comparing || Boolean(simulation)}
+          />
+          {comparing ? (
+            <>
+              <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground" aria-label="Map legend">
+                <MapLegend color="bg-red-500">Competitor GBP</MapLegend>
+                <MapLegend color="bg-amber-500">Current office</MapLegend>
+                <MapLegend color="bg-emerald-700">Proposed office</MapLegend>
+                {simulation && <>
+                  <MapLegend color="bg-sky-500">Covered with current office</MapLegend>
+                  <MapLegend color="bg-lime-500">Coverage added by proposed office</MapLegend>
+                  <MapLegend color="bg-slate-400">Below coverage threshold</MapLegend>
+                </>}
+              </div>
+              {simulation && <div className="space-y-3 rounded-md border p-4" aria-live="polite">
+                <h3 className="font-semibold">Estimated top-three coverage added at {simulation.incrementalCovered} search points</h3>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  {current && <Metric label="Covered with current office" value={simulation.baselineCovered} />}
+                  <Metric label={current ? "Covered with both offices" : "Covered with proposed office"} value={`${simulation.proposedCovered} of ${simulation.gridPoints}`} />
+                  <Metric label="Estimated area added" value={`${simulation.incrementalSquareMiles.toLocaleString()} sq mi`} />
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Coverage means an estimated top-three chance of at least {percent(simulation.threshold)}. {simulation.observations
+                    ? `Based on ${simulation.observations.toLocaleString()} recorded competitor Maps results, with estimates for distances without observations.`
+                    : "No competitor Maps results are available yet. This preview uses a distance-based model."}
+                </p>
+              </div>}
+              <details className="text-sm">
+                <summary className="cursor-pointer font-medium">Enter exact office coordinates</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {([
+                    ["latitude", "Proposed latitude"], ["longitude", "Proposed longitude"],
+                    ["currentLatitude", "Current latitude (optional)"], ["currentLongitude", "Current longitude (optional)"],
+                  ] as const).map(([key, label]) => (
+                    <label key={key} className="space-y-1">
+                      {label}
+                      <Input inputMode="decimal" disabled={busy === "simulate"} value={simulator[key]} onChange={(event) => {
+                        setSimulator((value) => ({ ...value, [key]: event.target.value }));
+                        setSimulation(null);
+                      }} />
+                    </label>
+                  ))}
+                </div>
+                {((simulator.latitude || simulator.longitude) && !proposed || hasInvalidCurrent) && <p className="mt-2 text-sm text-destructive">Enter a valid latitude and longitude for each office.</p>}
+              </details>
+              <details className="text-sm">
+                <summary className="cursor-pointer font-medium">Ranking observations by distance</summary>
+                <p className="my-2 text-muted-foreground">Share of recorded competitor Google Maps results that ranked in the top three, grouped by distance from the business.</p>
+                <div className="space-y-2">
+                  {data.curve.map((row) => <p key={row.label}>{row.label} · {percent(row.probability)} · {row.observations} results</p>)}
+                </div>
+              </details>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground" aria-label="Map legend">
+                <MapLegend color="bg-blue-500">Selected scan point</MapLegend>
+                <MapLegend color="bg-slate-400">Available scan point</MapLegend>
+                <MapLegend color="bg-red-500">Competitor GBP</MapLegend>
+              </div>
+              <div className="space-y-3 rounded-md border p-4">
+                <p className="text-sm font-medium" aria-live="polite">{gridPoints.length} points selected{scanOffset === null ? " · All batches run" : scanOffset > 0 ? ` · ${scanOffset} of ${gridPoints.length} attempted` : ""}</p>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="min-w-52 flex-1 space-y-1 text-sm">Search keyword
+                    <Input disabled={scanLocked} value={keyword} onChange={(event) => { setKeyword(event.target.value); setScanOffset(0); }} />
+                  </label>
+                  <label className="space-y-1 text-sm">Search type
+                    <select className={nativeSelectClassName} disabled={scanLocked} value={surface} onChange={(event) => {
+                      setSurface(event.target.value === "ORGANIC" ? "ORGANIC" : "MAPS");
+                      setScanOffset(0);
+                    }}><option value="MAPS">Google Maps</option><option value="ORGANIC">Google Search</option></select>
+                  </label>
+                  {scanOffset === null ? <Button variant="outline" onClick={() => setScanOffset(0)}>Start another scan</Button> : (
+                    <Button disabled={!data.configured || !keyword.trim() || nextScanCount <= 0 || scanLocked || mapMode === "radius"} onClick={scanBatch}>
+                      {scanLocked && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      {scanLocked ? "Scanning…" : nextScanCount > 0 ? `Scan ${nextScanCount} points` : "Scan selected points"}
+                    </Button>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">Scans use paid DataForSEO searches in batches of up to 20 points.</p>
+              </div>
+              {data.recentRuns.length > 0 && <details className="text-sm">
+                <summary className="cursor-pointer font-medium">Recent scan batches</summary>
+                <Table><TableHeader><TableRow><TableHead>Keyword</TableHead><TableHead>Surface</TableHead><TableHead>Points</TableHead><TableHead>Status</TableHead><TableHead>Cost</TableHead><TableHead>Run</TableHead></TableRow></TableHeader><TableBody>{data.recentRuns.map((run) => <TableRow key={run.id}><TableCell>{run.keyword}</TableCell><TableCell>{run.surface}</TableCell><TableCell>{run.pointCount}</TableCell><TableCell><Badge variant="outline">{run.status}</Badge></TableCell><TableCell>${Number(run.costUsd || 0).toFixed(4)}</TableCell><TableCell>{format(new Date(run.createdAt), "MMM d, h:mm a")}</TableCell></TableRow>)}</TableBody></Table>
+              </details>}
+            </>
+          )}
         </CardContent>
       </Card>
     </div>
   );
+}
+
+function MapLegend({ color, children }: { color: string; children: React.ReactNode }) {
+  return <span className="inline-flex items-center gap-1.5"><span aria-hidden className={`h-2.5 w-2.5 rounded-full ${color}`} />{children}</span>;
 }
 
 function Metric({ label, value }: { label: string; value: string | number }) {

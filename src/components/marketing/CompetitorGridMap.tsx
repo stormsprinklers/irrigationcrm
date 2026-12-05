@@ -1,12 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { CoveragePoint } from "@/lib/marketing/competitor-geo";
 
 export type CompetitorMapPoint = { id?: string; latitude: number; longitude: number };
 export type CompetitorMapMode = "select" | "radius" | "current" | "proposed" | null;
 
 const pointKey = (point: CompetitorMapPoint) =>
   `${point.latitude.toFixed(5)},${point.longitude.toFixed(5)}`;
+
+const coverageStyles = {
+  current: { color: "#0369a1", fillColor: "#0ea5e9", label: "Covered with current office" },
+  added: { color: "#3f6212", fillColor: "#84cc16", label: "Coverage added by proposed office" },
+  "below-threshold": { color: "#64748b", fillColor: "#94a3b8", label: "Below coverage threshold" },
+};
 type LeafletDrawingApi = Pick<
   typeof import("leaflet"),
   "circle" | "circleMarker" | "latLngBounds" | "DomEvent"
@@ -23,6 +30,8 @@ export function CompetitorGridMap({
   interactionMode,
   onMapClick,
   onPointClick,
+  coveragePoints,
+  showGrid,
 }: {
   points: CompetitorMapPoint[];
   selectedPoints: CompetitorMapPoint[];
@@ -34,6 +43,8 @@ export function CompetitorGridMap({
   interactionMode?: CompetitorMapMode;
   onMapClick?: (point: CompetitorMapPoint) => void;
   onPointClick?: (index: number) => void;
+  coveragePoints?: CoveragePoint[];
+  showGrid: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
@@ -51,7 +62,7 @@ export function CompetitorGridMap({
       if (disposed || !containerRef.current) return;
       const L = module.default;
       leafletRef.current = L;
-      const map = L.map(containerRef.current, { scrollWheelZoom: true }).setView(
+      const map = L.map(containerRef.current, { scrollWheelZoom: false }).setView(
         [40.39, -111.85],
         9
       );
@@ -78,13 +89,13 @@ export function CompetitorGridMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!mapReady || !map) return;
-    map.off("click");
     if (!["radius", "current", "proposed"].includes(interactionMode ?? "")) return;
-    map.on("click", (event) => {
+    const onClick = (event: import("leaflet").LeafletMouseEvent) => {
       onMapClick?.({ latitude: event.latlng.lat, longitude: event.latlng.lng });
-    });
+    };
+    map.on("click", onClick);
     return () => {
-      map.off("click");
+      map.off("click", onClick);
     };
   }, [interactionMode, mapReady, onMapClick]);
 
@@ -93,6 +104,16 @@ export function CompetitorGridMap({
     const layer = gridLayerRef.current;
     if (!mapReady || !L || !layer) return;
     layer.clearLayers();
+    if (!showGrid) return;
+    if (coveragePoints) {
+      for (const point of coveragePoints) {
+        const { color, fillColor, label } = coverageStyles[point.coverage];
+        L.circleMarker([point.latitude, point.longitude], {
+          radius: 5, color, fillColor, weight: 1.5, fillOpacity: 0.85,
+        }).addTo(layer).bindTooltip(label);
+      }
+      return;
+    }
     points.forEach((point, index) => {
       const selected = selectedKeys.has(pointKey(point));
       const marker = L.circleMarker([point.latitude, point.longitude], {
@@ -116,7 +137,7 @@ export function CompetitorGridMap({
         });
       }
     });
-  }, [interactionMode, mapReady, onPointClick, points, selectedKeys]);
+  }, [coveragePoints, interactionMode, mapReady, onPointClick, points, selectedKeys, showGrid]);
 
   useEffect(() => {
     const L = leafletRef.current;
@@ -124,15 +145,18 @@ export function CompetitorGridMap({
     if (!mapReady || !L || !layer) return;
     layer.clearLayers();
     for (const location of competitorLocations) {
+      const tooltip = document.createElement("span");
+      tooltip.textContent = location.name;
       L.circleMarker([location.latitude, location.longitude], {
         radius: 8,
         color: "#b91c1c",
         weight: 2,
         fillColor: "#ef4444",
         fillOpacity: 0.8,
+        interactive: interactionMode !== "select",
       })
         .addTo(layer)
-        .bindTooltip(location.name);
+        .bindTooltip(tooltip);
     }
     if (currentLocation) {
       L.circleMarker([currentLocation.latitude, currentLocation.longitude], {
@@ -156,7 +180,7 @@ export function CompetitorGridMap({
         .addTo(layer)
         .bindTooltip("Proposed office");
     }
-  }, [competitorLocations, currentLocation, mapReady, proposedLocation]);
+  }, [competitorLocations, currentLocation, interactionMode, mapReady, proposedLocation]);
 
   useEffect(() => {
     const L = leafletRef.current;
@@ -201,7 +225,7 @@ export function CompetitorGridMap({
   return (
     <div
       ref={containerRef}
-      className={`h-[500px] w-full overflow-hidden rounded-lg border ${
+      className={`h-[360px] w-full overflow-hidden rounded-lg border sm:h-[460px] ${
         interactionMode && interactionMode !== "select" ? "cursor-crosshair" : ""
       }`}
     />
