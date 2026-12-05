@@ -139,6 +139,8 @@ export async function fetchMapsSerp(input: {
   longitude: number;
   zoom?: number;
   depth?: number;
+  searchPlaces?: boolean;
+  searchThisArea?: boolean;
 }) {
   return dataForSeoPost("/v3/serp/google/maps/live/advanced", {
     keyword: input.keyword,
@@ -147,8 +149,8 @@ export async function fetchMapsSerp(input: {
     device: "mobile",
     os: "android",
     depth: input.depth ?? 20,
-    search_this_area: true,
-    search_places: false,
+    search_this_area: input.searchThisArea ?? true,
+    search_places: input.searchPlaces ?? false,
   });
 }
 

@@ -63,6 +63,11 @@ export async function GET() {
       recentRuns,
       grid: {
         savedPointCount: savedGridPoints.length,
+        selectionMode: savedGridPoints.some(
+          (point) => point.territorySource === "MANUAL_MAP_SELECTION"
+        )
+          ? "MANUAL"
+          : "AUTOMATIC",
         previewPointCount: territory.pointCount,
         trackedCities: territory.trackedCities,
         serviceAreaZips: territory.serviceAreaZips,

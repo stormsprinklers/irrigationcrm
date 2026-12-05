@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import {
   AlertTriangle,
@@ -17,7 +17,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { CompetitorGridMap } from "@/components/marketing/CompetitorGridMap";
+import {
+  CompetitorGridMap,
+  type CompetitorMapMode,
+  type CompetitorMapPoint,
+} from "@/components/marketing/CompetitorGridMap";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -103,6 +107,7 @@ type DashboardData = {
     spacingMiles: number;
     needsRegeneration: boolean;
     capped: boolean;
+    selectionMode: "AUTOMATIC" | "MANUAL";
   };
 };
 
@@ -120,8 +125,11 @@ export function CompetitorAnalysisDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const gridLoadedRef = useRef(false);
   const [form, setForm] = useState({ name: "", websiteUrl: "", placeId: "", latitude: "", longitude: "" });
-  const [gridPoints, setGridPoints] = useState<Array<{ latitude: number; longitude: number }>>([]);
+  const [gridPoints, setGridPoints] = useState<CompetitorMapPoint[]>([]);
+  const [gridDirty, setGridDirty] = useState(false);
+  const [mapMode, setMapMode] = useState<CompetitorMapMode>(null);
   const [keyword, setKeyword] = useState("sprinkler repair near me");
   const [surface, setSurface] = useState<"MAPS" | "ORGANIC">("MAPS");
   const [scanOffset, setScanOffset] = useState(0);
@@ -133,7 +141,19 @@ export function CompetitorAnalysisDashboard() {
   const load = useCallback(async () => {
     const response = await fetch("/api/marketing/competitors", { cache: "no-store" });
     if (!response.ok) throw new Error("Unable to load competitor analysis");
-    setData(await response.json());
+    const payload = await response.json();
+    setData(payload);
+    if (!gridLoadedRef.current) {
+      const gridResponse = await fetch("/api/marketing/competitors/grid", { cache: "no-store" });
+      if (gridResponse.ok) {
+        const gridPayload = await gridResponse.json();
+        setGridPoints(
+          gridPayload.savedPoints?.length ? gridPayload.savedPoints : gridPayload.points ?? []
+        );
+        setGridDirty(false);
+        gridLoadedRef.current = true;
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -174,11 +194,12 @@ export function CompetitorAnalysisDashboard() {
 
   const runAudit = async (competitor: Competitor) => {
     try {
-      await request(`audit-${competitor.id}`, `/api/marketing/competitors/${competitor.id}/audit`, {
+      const result = await request(`audit-${competitor.id}`, `/api/marketing/competitors/${competitor.id}/audit`, {
         method: "POST",
       });
       await load();
-      toast.success(`${competitor.name} audit complete`);
+      if (result.audit?.status === "COMPLETE") toast.success(`${competitor.name} audit complete`);
+      else toast.warning(`${competitor.name} audit finished with partial data`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Audit failed");
     }
@@ -214,6 +235,8 @@ export function CompetitorAnalysisDashboard() {
     try {
       const payload = await request("map", "/api/marketing/competitors/grid");
       setGridPoints(payload.points ?? []);
+      setGridDirty(true);
+      setMapMode("scan");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to build grid preview");
     }
@@ -222,15 +245,37 @@ export function CompetitorAnalysisDashboard() {
   const generateGrid = async () => {
     try {
       const payload = await request("grid", "/api/marketing/competitors/grid", { method: "POST" });
+      const gridResponse = await fetch("/api/marketing/competitors/grid", { cache: "no-store" });
+      const gridPayload = await gridResponse.json();
+      setGridPoints(gridPayload.savedPoints ?? []);
+      setGridDirty(false);
       await load();
-      await loadGridPreview();
       toast.success(`${payload.pointCount} two-mile search points ready`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to generate grid");
     }
   };
 
+  const saveSelectedGrid = async () => {
+    try {
+      const payload = await request("save-grid", "/api/marketing/competitors/grid", {
+        method: "POST",
+        body: JSON.stringify({ points: gridPoints }),
+      });
+      setGridDirty(false);
+      setScanOffset(0);
+      await load();
+      toast.success(`${payload.pointCount} selected scan points saved`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to save selected points");
+    }
+  };
+
   const scanBatch = async () => {
+    if (gridDirty) {
+      toast.error("Save the selected map points before scanning");
+      return;
+    }
     if (!window.confirm(`Run ${surface} searches for up to 20 grid points? This uses paid DataForSEO API calls.`)) return;
     try {
       const payload = await request("scan", "/api/marketing/competitors/scan", {
@@ -244,6 +289,38 @@ export function CompetitorAnalysisDashboard() {
       toast.error(error instanceof Error ? error.message : "Grid scan failed");
     }
   };
+
+  const handleMapClick = useCallback(
+    (point: CompetitorMapPoint) => {
+      const latitude = point.latitude.toFixed(7);
+      const longitude = point.longitude.toFixed(7);
+      if (mapMode === "current") {
+        setSimulator((value) => ({
+          ...value,
+          currentLatitude: latitude,
+          currentLongitude: longitude,
+        }));
+      } else if (mapMode === "proposed") {
+        setSimulator((value) => ({ ...value, latitude, longitude }));
+      } else if (mapMode === "scan") {
+        setGridPoints((value) => {
+          const duplicate = value.some(
+            (candidate) =>
+              Math.abs(candidate.latitude - point.latitude) < 0.00005 &&
+              Math.abs(candidate.longitude - point.longitude) < 0.00005
+          );
+          return duplicate ? value : [...value, { latitude: Number(latitude), longitude: Number(longitude) }];
+        });
+        setGridDirty(true);
+      }
+    },
+    [mapMode]
+  );
+
+  const handleGridPointClick = useCallback((index: number) => {
+    setGridPoints((value) => value.filter((_, pointIndex) => pointIndex !== index));
+    setGridDirty(true);
+  }, []);
 
   const discover = async () => {
     try {
@@ -306,6 +383,16 @@ export function CompetitorAnalysisDashboard() {
     Number.isFinite(Number(simulator.latitude)) && Number.isFinite(Number(simulator.longitude))
       ? { latitude: Number(simulator.latitude), longitude: Number(simulator.longitude) }
       : null;
+  const current =
+    Number.isFinite(Number(simulator.currentLatitude)) &&
+    Number.isFinite(Number(simulator.currentLongitude)) &&
+    simulator.currentLatitude !== "" &&
+    simulator.currentLongitude !== ""
+      ? {
+          latitude: Number(simulator.currentLatitude),
+          longitude: Number(simulator.currentLongitude),
+        }
+      : null;
 
   if (loading) {
     return <div className="flex min-h-[300px] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
@@ -330,11 +417,11 @@ export function CompetitorAnalysisDashboard() {
             <form onSubmit={addCompetitor} className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
               <Input required placeholder="Competitor name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               <Input placeholder="Website URL" value={form.websiteUrl} onChange={(e) => setForm({ ...form, websiteUrl: e.target.value })} />
-              <Input placeholder="Google Place ID" value={form.placeId} onChange={(e) => setForm({ ...form, placeId: e.target.value })} />
+              <Input placeholder="Place ID (optional)" value={form.placeId} onChange={(e) => setForm({ ...form, placeId: e.target.value })} />
               <Input inputMode="decimal" placeholder="Latitude (optional)" value={form.latitude} onChange={(e) => setForm({ ...form, latitude: e.target.value })} />
               <div className="flex gap-2"><Input inputMode="decimal" placeholder="Longitude" value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} /><Button disabled={busy === "add" || data.competitors.length >= 10} type="submit"><Plus className="mr-1 h-4 w-4" />Add</Button></div>
             </form>
-            <p className="mt-3 text-xs text-muted-foreground">{data.competitors.length} of 10 competitor slots used. Place ID gives the most reliable profile match.</p>
+            <p className="mt-3 text-xs text-muted-foreground">{data.competitors.length} of 10 competitor slots used. Enter the business name and website; the audit will search Google Maps and save the matching GBP automatically. Place ID is optional.</p>
           </CardContent>
         </Card>
 
@@ -381,13 +468,25 @@ export function CompetitorAnalysisDashboard() {
       </div>
 
       <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><Map className="h-5 w-5" />GBP location placement simulator</CardTitle><CardDescription>Two-mile grid across service-area ZIP centers and tracked cities. Each paid scan is capped at 20 points per click and records the exact API cost.</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><Map className="h-5 w-5" />GBP location placement simulator</CardTitle><CardDescription>Click the map to choose scan points and set current or proposed office locations. The automatic two-mile grid remains available as a starting layout.</CardDescription></CardHeader>
         <CardContent className="space-y-5">
-          <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy === "map"} onClick={loadGridPreview}>Preview grid</Button><Button variant="outline" disabled={busy === "grid" || (!data.grid.needsRegeneration && data.grid.savedPointCount > 0)} onClick={generateGrid}>{data.grid.needsRegeneration && data.grid.savedPointCount ? "Switch to two-mile grid" : data.grid.savedPointCount ? "Two-mile grid saved" : "Generate two-mile grid"}</Button></div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" disabled={busy === "map"} onClick={loadGridPreview}>Load automatic two-mile grid</Button>
+            <Button variant="outline" disabled={busy === "grid"} onClick={generateGrid}>Reset and save automatic grid</Button>
+            <Button disabled={busy === "save-grid" || !gridPoints.length || !gridDirty} onClick={saveSelectedGrid}>Save {gridPoints.length} selected points</Button>
+            <Button variant="ghost" disabled={!gridPoints.length} onClick={() => { setGridPoints([]); setGridDirty(true); setMapMode("scan"); }}>Clear points</Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">Map click mode:</span>
+            <Button size="sm" variant={mapMode === "scan" ? "default" : "outline"} onClick={() => setMapMode(mapMode === "scan" ? null : "scan")}>Select scan points</Button>
+            <Button size="sm" variant={mapMode === "current" ? "default" : "outline"} onClick={() => setMapMode(mapMode === "current" ? null : "current")}>Set current office</Button>
+            <Button size="sm" variant={mapMode === "proposed" ? "default" : "outline"} onClick={() => setMapMode(mapMode === "proposed" ? null : "proposed")}>Set proposed office</Button>
+            <span className="text-xs text-muted-foreground">{gridPoints.length} scan points selected{gridDirty ? " · unsaved changes" : ` · ${data.grid.selectionMode.toLowerCase()} set saved`}</span>
+          </div>
           {data.grid.capped ? <p className="text-xs text-amber-700">The preview reached the 2,500-point safety cap. Narrow the tracked territory before scanning every point.</p> : null}
-          <div className="grid gap-3 lg:grid-cols-[1fr_170px_160px_auto]"><Input value={keyword} onChange={(e) => setKeyword(e.target.value)} /><select className={nativeSelectClassName} value={surface} onChange={(e) => setSurface(e.target.value as "MAPS" | "ORGANIC")}><option value="MAPS">Google Maps</option><option value="ORGANIC">Google Organic</option></select><Input type="number" min={0} value={scanOffset} onChange={(e) => setScanOffset(Number(e.target.value) || 0)} aria-label="Scan offset" /><Button disabled={!data.configured || !data.grid.savedPointCount || busy === "scan"} onClick={scanBatch}>{busy === "scan" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Scan next 20</Button></div>
-          {gridPoints.length ? <CompetitorGridMap points={gridPoints} competitorLocations={competitorLocations} proposedLocation={proposed} /> : null}
-          <div className="grid gap-4 lg:grid-cols-[1fr_1fr_auto]"><div><p className="mb-1 text-xs font-medium text-muted-foreground">Current office (optional)</p><div className="grid grid-cols-2 gap-2"><Input placeholder="Latitude" value={simulator.currentLatitude} onChange={(e) => setSimulator({ ...simulator, currentLatitude: e.target.value })} /><Input placeholder="Longitude" value={simulator.currentLongitude} onChange={(e) => setSimulator({ ...simulator, currentLongitude: e.target.value })} /></div></div><div><p className="mb-1 text-xs font-medium text-muted-foreground">Proposed office</p><div className="grid grid-cols-2 gap-2"><Input placeholder="Latitude" value={simulator.latitude} onChange={(e) => setSimulator({ ...simulator, latitude: e.target.value })} /><Input placeholder="Longitude" value={simulator.longitude} onChange={(e) => setSimulator({ ...simulator, longitude: e.target.value })} /></div></div><Button className="self-end" disabled={busy === "simulate" || !data.grid.savedPointCount} onClick={simulate}><MapPin className="mr-2 h-4 w-4" />Simulate placement</Button></div>
+          <div className="grid gap-3 lg:grid-cols-[1fr_170px_160px_auto]"><Input value={keyword} onChange={(e) => setKeyword(e.target.value)} /><select className={nativeSelectClassName} value={surface} onChange={(e) => setSurface(e.target.value as "MAPS" | "ORGANIC")}><option value="MAPS">Google Maps</option><option value="ORGANIC">Google Organic</option></select><Input type="number" min={0} value={scanOffset} onChange={(e) => setScanOffset(Number(e.target.value) || 0)} aria-label="Scan offset" /><Button disabled={!data.configured || !data.grid.savedPointCount || gridDirty || busy === "scan"} onClick={scanBatch}>{busy === "scan" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Scan next 20</Button></div>
+          <CompetitorGridMap points={gridPoints} competitorLocations={competitorLocations} currentLocation={current} proposedLocation={proposed} interactionMode={mapMode} onMapClick={handleMapClick} onPointClick={handleGridPointClick} />
+          <div className="grid gap-4 lg:grid-cols-[1fr_1fr_auto]"><div><p className="mb-1 text-xs font-medium text-muted-foreground">Current office (optional)</p><div className="grid grid-cols-2 gap-2"><Input placeholder="Latitude" value={simulator.currentLatitude} onChange={(e) => setSimulator({ ...simulator, currentLatitude: e.target.value })} /><Input placeholder="Longitude" value={simulator.currentLongitude} onChange={(e) => setSimulator({ ...simulator, currentLongitude: e.target.value })} /></div></div><div><p className="mb-1 text-xs font-medium text-muted-foreground">Proposed office</p><div className="grid grid-cols-2 gap-2"><Input placeholder="Latitude" value={simulator.latitude} onChange={(e) => setSimulator({ ...simulator, latitude: e.target.value })} /><Input placeholder="Longitude" value={simulator.longitude} onChange={(e) => setSimulator({ ...simulator, longitude: e.target.value })} /></div></div><Button className="self-end" disabled={busy === "simulate" || !data.grid.savedPointCount || gridDirty} onClick={simulate}><MapPin className="mr-2 h-4 w-4" />Simulate placement</Button></div>
           {simulation ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><Metric label="Grid points" value={compact(number(simulation.gridPoints))} /><Metric label="Current coverage" value={compact(number(simulation.baselineCovered))} /><Metric label="Proposed coverage" value={compact(number(simulation.proposedCovered))} /><Metric label="Incremental sq. mi." value={compact(number(simulation.incrementalSquareMiles))} /><Metric label="Mean probability lift" value={percent(number(simulation.meanProbabilityLift))} /></div> : null}
           {data.recentRuns.length ? <div><h3 className="mb-2 text-sm font-medium">Recent scan batches</h3><Table><TableHeader><TableRow><TableHead>Keyword</TableHead><TableHead>Surface</TableHead><TableHead>Points</TableHead><TableHead>Status</TableHead><TableHead>Cost</TableHead><TableHead>Run</TableHead></TableRow></TableHeader><TableBody>{data.recentRuns.map((run) => <TableRow key={run.id}><TableCell>{run.keyword}</TableCell><TableCell>{run.surface}</TableCell><TableCell>{run.pointCount}</TableCell><TableCell><Badge variant="outline">{run.status}</Badge></TableCell><TableCell>${Number(run.costUsd || 0).toFixed(4)}</TableCell><TableCell>{format(new Date(run.createdAt), "MMM d, h:mm a")}</TableCell></TableRow>)}</TableBody></Table></div> : null}
         </CardContent>

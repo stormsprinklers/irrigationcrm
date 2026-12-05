@@ -107,6 +107,52 @@ export async function ensureTerritoryGrid(companyId: string) {
   };
 }
 
+export async function saveSelectedGridPoints(companyId: string, points: GeoPoint[]) {
+  const selected = points
+    .map((point) => ({ latitude: Number(point.latitude), longitude: Number(point.longitude) }))
+    .filter(
+      (point, index, rows) =>
+        Number.isFinite(point.latitude) &&
+        Number.isFinite(point.longitude) &&
+        point.latitude >= -90 &&
+        point.latitude <= 90 &&
+        point.longitude >= -180 &&
+        point.longitude <= 180 &&
+        rows.findIndex(
+          (candidate) =>
+            candidate.latitude.toFixed(5) === point.latitude.toFixed(5) &&
+            candidate.longitude.toFixed(5) === point.longitude.toFixed(5)
+        ) === index
+    );
+  if (!selected.length) throw new Error("Select at least one map point before saving");
+  if (selected.length > 2500) throw new Error("Select no more than 2,500 map points");
+
+  const existing = await prisma.competitorGeoSearchPoint.count({
+    where: { companyId, active: true },
+  });
+  await prisma.$transaction(async (tx) => {
+    await tx.competitorGeoSearchPoint.updateMany({
+      where: { companyId, active: true },
+      data: { active: false },
+    });
+    await tx.competitorGeoSearchPoint.createMany({
+      data: selected.map((point) => ({
+        companyId,
+        ...point,
+        spacingMiles: COMPETITOR_GRID_SPACING_MILES,
+        territorySource: "MANUAL_MAP_SELECTION",
+      })),
+    });
+  });
+  return {
+    created: selected.length,
+    retired: existing,
+    pointCount: selected.length,
+    spacingMiles: COMPETITOR_GRID_SPACING_MILES,
+    selectionMode: "MANUAL",
+  };
+}
+
 function flattenOrganicItems(items: JsonObject[]) {
   const flattened: JsonObject[] = [];
   for (const item of items) {
@@ -138,7 +184,10 @@ export async function scanGridBatch(input: {
   offset?: number;
   limit?: number;
 }) {
-  await ensureTerritoryGrid(input.companyId);
+  const savedPointCount = await prisma.competitorGeoSearchPoint.count({
+    where: { companyId: input.companyId, active: true },
+  });
+  if (!savedPointCount) await ensureTerritoryGrid(input.companyId);
   const limit = Math.max(1, Math.min(40, input.limit ?? 20));
   const offset = Math.max(0, input.offset ?? 0);
   const [points, totalPoints, competitors] = await Promise.all([
