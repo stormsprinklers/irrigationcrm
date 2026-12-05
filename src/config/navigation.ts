@@ -134,6 +134,7 @@ export const marketingSidebar: NavSection[] = [
       { label: "Campaigns", href: "/marketing/campaigns" },
       { label: "Social Media", href: "/marketing/social" },
       { label: "SEO", href: "/marketing/seo" },
+      { label: "Competitor Analysis", href: "/marketing/competitors" },
       { label: "Ads", href: "/marketing/ads" },
       { label: "Google Business Profile", href: "/marketing/google-business" },
       { label: "Referrals", href: "/marketing/referrals" },

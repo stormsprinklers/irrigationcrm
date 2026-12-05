@@ -1,0 +1,121 @@
+import { NextRequest, NextResponse } from "next/server";
+import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
+import { dataForSeoConfigured } from "@/lib/dataforseo/client";
+import { distanceRankingCurve, previewTerritoryGrid } from "@/lib/marketing/competitor-grid";
+import { prisma } from "@/lib/prisma";
+
+function normalizeDomain(value: unknown) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  try {
+    return new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).hostname.replace(/^www\./i, "");
+  } catch {
+    return null;
+  }
+}
+
+function normalizeWebsiteUrl(value: unknown) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    return ["http:", "https:"].includes(parsed.protocol) ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function GET() {
+  try {
+    const user = await requireSessionUser();
+    const [competitors, gridCount, territory, curve, recentRuns] = await Promise.all([
+      prisma.competitorBrand.findMany({
+        where: { companyId: user.companyId, isActive: true },
+        include: {
+          profiles: {
+            include: {
+              snapshots: { orderBy: { capturedAt: "desc" }, take: 1 },
+              services: { orderBy: { capturedAt: "desc" }, take: 30 },
+            },
+            orderBy: { isPrimary: "desc" },
+          },
+          auditSnapshots: { orderBy: { capturedAt: "desc" }, take: 1 },
+          backlinkSnapshots: { orderBy: { capturedAt: "desc" }, take: 1 },
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.competitorGeoSearchPoint.count({ where: { companyId: user.companyId } }),
+      previewTerritoryGrid(user.companyId),
+      distanceRankingCurve(user.companyId),
+      prisma.competitorLocalSearchRun.findMany({
+        where: { companyId: user.companyId },
+        orderBy: { createdAt: "desc" },
+        take: 8,
+      }),
+    ]);
+    return NextResponse.json({
+      configured: dataForSeoConfigured(),
+      competitors,
+      curve,
+      recentRuns,
+      grid: {
+        savedPointCount: gridCount,
+        previewPointCount: territory.pointCount,
+        trackedCities: territory.trackedCities,
+        serviceAreaZips: territory.serviceAreaZips,
+        resolvedZips: territory.resolvedZips,
+        territorySource: territory.territorySource,
+        capped: territory.capped,
+      },
+    });
+  } catch {
+    return unauthorizedResponse();
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const user = await requireSessionUser(request);
+    const body = await request.json();
+    const name = String(body.name ?? "").trim();
+    if (!name) return badRequestResponse("Competitor name is required");
+    const count = await prisma.competitorBrand.count({
+      where: { companyId: user.companyId, isActive: true },
+    });
+    if (count >= 5) return badRequestResponse("You can track up to 5 competitors");
+    const rawWebsiteUrl = String(body.websiteUrl ?? "").trim();
+    const websiteUrl = normalizeWebsiteUrl(rawWebsiteUrl);
+    if (rawWebsiteUrl && !websiteUrl) return badRequestResponse("Website URL must use http or https");
+    const latitude = Number(body.latitude);
+    const longitude = Number(body.longitude);
+    const competitor = await prisma.competitorBrand.create({
+      data: {
+        companyId: user.companyId,
+        name,
+        websiteUrl,
+        domain: normalizeDomain(body.domain ?? websiteUrl),
+        profiles:
+          body.placeId || body.cid || Number.isFinite(latitude) || Number.isFinite(longitude)
+            ? {
+                create: {
+                  title: name,
+                  placeId: String(body.placeId ?? "").trim() || null,
+                  cid: String(body.cid ?? "").trim() || null,
+                  latitude: Number.isFinite(latitude) ? latitude : null,
+                  longitude: Number.isFinite(longitude) ? longitude : null,
+                  websiteUrl,
+                  domain: normalizeDomain(body.domain ?? websiteUrl),
+                },
+              }
+            : undefined,
+      },
+      include: { profiles: true },
+    });
+    return NextResponse.json({ competitor }, { status: 201 });
+  } catch (error) {
+    if (error instanceof Error && /unique/i.test(error.message)) {
+      return badRequestResponse("That competitor is already being tracked");
+    }
+    return unauthorizedResponse();
+  }
+}

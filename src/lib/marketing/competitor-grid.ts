@@ -1,0 +1,263 @@
+import { Prisma } from "@prisma/client";
+import { fetchMapsSerp, fetchOrganicSerp, responseCost, resultItems } from "@/lib/dataforseo/client";
+import {
+  generateTerritoryGrid,
+  haversineMiles,
+  topThreeProbabilityByDistance,
+  type GeoPoint,
+} from "@/lib/marketing/competitor-geo";
+import { UTAH_SERP_LOCATIONS } from "@/lib/local-seo/utah-locations";
+import { prisma } from "@/lib/prisma";
+
+type JsonObject = Record<string, unknown>;
+const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+const numberValue = (value: unknown) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+const stringValue = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
+const objectValue = (value: unknown): JsonObject | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : null;
+
+export async function territorySourcePoints(companyId: string) {
+  const [cities, serviceAreas] = await Promise.all([
+    prisma.localSeoTargetCity.findMany({
+      where: { companyId },
+      select: { name: true, latitude: true, longitude: true },
+    }),
+    prisma.serviceArea.findMany({
+      where: { companyId },
+      include: { zips: { select: { zipCode: true } } },
+    }),
+  ]);
+  const zipCodes = new Set(serviceAreas.flatMap((area) => area.zips.map((zip) => zip.zipCode)));
+  const postalPoints = UTAH_SERP_LOCATIONS.filter(
+    (location) => location.target_type === "Postal Code" && zipCodes.has(location.name)
+  ).map((location) => ({
+    latitude: location.gps[1],
+    longitude: location.gps[0],
+    label: `ZIP ${location.name}`,
+  }));
+  const cityPoints = cities.map((city) => ({
+    latitude: city.latitude,
+    longitude: city.longitude,
+    label: city.name,
+  }));
+  return {
+    points: postalPoints.length ? [...postalPoints, ...cityPoints] : cityPoints,
+    trackedCities: cityPoints.length,
+    serviceAreaZips: zipCodes.size,
+    resolvedZips: postalPoints.length,
+    territorySource: postalPoints.length ? "SERVICE_AREA_ZIPS_AND_TRACKED_CITIES" : "TRACKED_CITIES",
+  };
+}
+
+export async function previewTerritoryGrid(companyId: string) {
+  const source = await territorySourcePoints(companyId);
+  const grid = generateTerritoryGrid(source.points, 1, 2500);
+  return { ...source, points: grid, pointCount: grid.length, capped: grid.length === 2500 };
+}
+
+export async function ensureTerritoryGrid(companyId: string) {
+  const existing = await prisma.competitorGeoSearchPoint.count({ where: { companyId } });
+  if (existing) return { created: 0, pointCount: existing };
+  const preview = await previewTerritoryGrid(companyId);
+  if (!preview.points.length) throw new Error("Add tracked SEO cities or service-area ZIPs first");
+  await prisma.competitorGeoSearchPoint.createMany({
+    data: preview.points.map((point) => ({
+      companyId,
+      latitude: point.latitude,
+      longitude: point.longitude,
+      territorySource: preview.territorySource,
+    })),
+  });
+  return { created: preview.points.length, pointCount: preview.points.length };
+}
+
+function flattenOrganicItems(items: JsonObject[]) {
+  const flattened: JsonObject[] = [];
+  for (const item of items) {
+    if (item.type === "local_pack" && Array.isArray(item.items)) {
+      flattened.push(
+        ...item.items.filter((child): child is JsonObject => Boolean(child && typeof child === "object"))
+      );
+    } else if (item.type === "organic") {
+      flattened.push(item);
+    }
+  }
+  return flattened;
+}
+
+function normalizedHost(value: unknown) {
+  const raw = stringValue(value);
+  if (!raw) return null;
+  try {
+    return new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).hostname.replace(/^www\./i, "");
+  } catch {
+    return raw.replace(/^www\./i, "").split("/")[0];
+  }
+}
+
+export async function scanGridBatch(input: {
+  companyId: string;
+  keyword: string;
+  surface: "MAPS" | "ORGANIC";
+  offset?: number;
+  limit?: number;
+}) {
+  const limit = Math.max(1, Math.min(40, input.limit ?? 20));
+  const offset = Math.max(0, input.offset ?? 0);
+  const [points, totalPoints, competitors] = await Promise.all([
+    prisma.competitorGeoSearchPoint.findMany({
+      where: { companyId: input.companyId },
+      orderBy: { id: "asc" },
+      skip: offset,
+      take: limit,
+    }),
+    prisma.competitorGeoSearchPoint.count({ where: { companyId: input.companyId } }),
+    prisma.competitorBrand.findMany({
+      where: { companyId: input.companyId, isActive: true },
+      include: { profiles: true },
+    }),
+  ]);
+  if (!points.length) throw new Error("No unscanned grid points are available in this batch");
+  const run = await prisma.competitorLocalSearchRun.create({
+    data: {
+      companyId: input.companyId,
+      keyword: input.keyword,
+      surface: input.surface,
+      pointCount: points.length,
+      status: "RUNNING",
+    },
+  });
+  let totalCost = 0;
+  let failures = 0;
+
+  const processPoint = async (point: (typeof points)[number]) => {
+    try {
+      const response =
+        input.surface === "MAPS"
+          ? await fetchMapsSerp({
+              keyword: input.keyword,
+              latitude: point.latitude,
+              longitude: point.longitude,
+              depth: 20,
+            })
+          : await fetchOrganicSerp({
+              keyword: input.keyword,
+              latitude: point.latitude,
+              longitude: point.longitude,
+              depth: 20,
+            });
+      totalCost += responseCost(response);
+      const rawItems = resultItems(response);
+      const items = input.surface === "ORGANIC" ? flattenOrganicItems(rawItems) : rawItems;
+      if (!items.length) return;
+      await prisma.competitorLocalRanking.createMany({
+        data: items.map((item, index) => {
+          const placeId = stringValue(item.place_id);
+          const cid = stringValue(item.cid);
+          const host = normalizedHost(item.domain ?? item.url);
+          const title = stringValue(item.title) ?? "Unknown result";
+          const competitor = competitors.find(
+            (entry) =>
+              entry.profiles.some(
+                (profile) =>
+                  (placeId && profile.placeId === placeId) || (cid && profile.cid === cid)
+              ) ||
+              (host && entry.domain === host) ||
+              entry.name.toLowerCase() === title.toLowerCase()
+          );
+          const rating = objectValue(item.rating);
+          return {
+            runId: run.id,
+            pointId: point.id,
+            competitorId: competitor?.id ?? null,
+            businessName: title,
+            placeId,
+            cid,
+            rankGroup: numberValue(item.rank_group ?? item.rank) ?? index + 1,
+            rankAbsolute: numberValue(item.rank_absolute ?? item.rank) ?? index + 1,
+            isPaid: Boolean(item.is_paid || item.type === "paid"),
+            businessLatitude: numberValue(item.latitude),
+            businessLongitude: numberValue(item.longitude),
+            businessStatus: stringValue(item.business_status),
+            rating: numberValue(rating?.value ?? item.rating),
+            reviewCount: numberValue(rating?.votes_count ?? item.reviews_count),
+            localJustifications: item.local_justifications
+              ? json(item.local_justifications)
+              : Prisma.JsonNull,
+            rawJson: json(item),
+          };
+        }),
+      });
+    } catch {
+      failures += 1;
+    }
+  };
+
+  for (let index = 0; index < points.length; index += 5) {
+    await Promise.all(points.slice(index, index + 5).map(processPoint));
+  }
+  await prisma.competitorLocalSearchRun.update({
+    where: { id: run.id },
+    data: {
+      status: failures === points.length ? "FAILED" : failures ? "PARTIAL" : "COMPLETE",
+      completedAt: new Date(),
+      costUsd: totalCost,
+      errorMessage: failures ? `${failures} of ${points.length} searches failed` : null,
+    },
+  });
+  return {
+    runId: run.id,
+    offset,
+    processed: points.length,
+    failures,
+    totalPoints,
+    nextOffset: offset + points.length < totalPoints ? offset + points.length : null,
+    costUsd: totalCost,
+  };
+}
+
+export async function distanceRankingCurve(companyId: string) {
+  const rankings = await prisma.competitorLocalRanking.findMany({
+    where: { competitor: { companyId } },
+    select: {
+      rankGroup: true,
+      point: { select: { latitude: true, longitude: true } },
+      competitor: {
+        select: {
+          id: true,
+          name: true,
+          profiles: {
+            where: { isPrimary: true },
+            take: 1,
+            select: { latitude: true, longitude: true },
+          },
+        },
+      },
+    },
+  });
+  const observations = rankings.flatMap((ranking) => {
+    const location = ranking.competitor?.profiles[0];
+    if (location?.latitude == null || location.longitude == null) return [];
+    return [
+      {
+        distanceMiles: haversineMiles(ranking.point, {
+          latitude: location.latitude,
+          longitude: location.longitude,
+        }),
+        rank: ranking.rankGroup,
+      },
+    ];
+  });
+  return topThreeProbabilityByDistance(observations);
+}
+
+export async function gridPoints(companyId: string): Promise<GeoPoint[]> {
+  return prisma.competitorGeoSearchPoint.findMany({
+    where: { companyId },
+    select: { latitude: true, longitude: true },
+    orderBy: { id: "asc" },
+  });
+}

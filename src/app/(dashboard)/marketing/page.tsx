@@ -7,6 +7,7 @@ import {
   Mail,
   Megaphone,
   Search,
+  ScanSearch,
   Users,
 } from "lucide-react";
 import { ContentArea } from "@/components/layout/ContentArea";
@@ -36,6 +37,13 @@ const modules = [
     href: "/marketing/seo",
     icon: Search,
     cta: "View SEO",
+  },
+  {
+    title: "Competitor analysis",
+    description: "Local competitors, GBP profiles, site structure, authority, and location coverage modeling.",
+    href: "/marketing/competitors",
+    icon: ScanSearch,
+    cta: "Analyze competitors",
   },
   {
     title: "Paid ads",

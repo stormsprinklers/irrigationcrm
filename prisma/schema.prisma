@@ -914,6 +914,9 @@ model Company {
   localSeoSerpSearches          LocalSeoSerpSearch[]
   localSeoRankingCaches         LocalSeoRankingCache[]
   seoTasks                      SeoTask[]
+  competitorBrands              CompetitorBrand[]
+  competitorGeoSearchPoints     CompetitorGeoSearchPoint[]
+  competitorLocalSearchRuns     CompetitorLocalSearchRun[]
   referralProgramSettings       ReferralProgramSettings?
   referralMembers               ReferralMember[]
   referralSubmissions           ReferralSubmission[]
@@ -1028,6 +1031,215 @@ model SeoTask {
 
   @@index([companyId, completed, createdAt])
   @@index([companyId, batchId])
+}
+
+model CompetitorBrand {
+  id         String   @id @default(cuid())
+  companyId  String
+  name       String
+  websiteUrl String?
+  domain     String?
+  notes      String?  @db.Text
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  company           Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  profiles          CompetitorGbpProfile[]
+  auditSnapshots    CompetitorAuditSnapshot[]
+  backlinkSnapshots CompetitorBacklinkSnapshot[]
+  localRankings     CompetitorLocalRanking[]
+
+  @@unique([companyId, name])
+  @@index([companyId, isActive])
+  @@map("competitor_brands")
+}
+
+model CompetitorGbpProfile {
+  id                   String   @id @default(cuid())
+  competitorId         String
+  title                String
+  placeId              String?
+  cid                  String?
+  address              String?
+  latitude             Float?
+  longitude            Float?
+  primaryCategory      String?
+  additionalCategories Json?
+  phone                String?
+  websiteUrl           String?
+  domain               String?
+  isPrimary            Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  competitor CompetitorBrand                @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+  snapshots  CompetitorGbpProfileSnapshot[]
+  services   CompetitorGbpService[]
+  reviews    CompetitorGbpReview[]
+
+  @@index([competitorId])
+  @@index([placeId])
+  @@index([cid])
+  @@map("gbp_profiles")
+}
+
+model CompetitorGbpProfileSnapshot {
+  id                 String   @id @default(cuid())
+  profileId          String
+  capturedAt         DateTime @default(now())
+  rating             Float?
+  reviewCount        Int?
+  ratingDistribution Json?
+  placeTopics        Json?
+  workHours          Json?
+  totalPhotos        Int?
+  description        String?  @db.Text
+  isClaimed          Boolean?
+  attributes         Json?
+  localBusinessLinks Json?
+  rawJson            Json
+
+  profile CompetitorGbpProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, capturedAt])
+  @@map("gbp_profile_snapshots")
+}
+
+model CompetitorGbpService {
+  id          String   @id @default(cuid())
+  profileId   String
+  name        String
+  category    String?
+  description String?  @db.Text
+  price       String?
+  capturedAt  DateTime @default(now())
+
+  profile CompetitorGbpProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, capturedAt])
+  @@map("gbp_services")
+}
+
+model CompetitorGbpReview {
+  id             String    @id @default(cuid())
+  profileId      String
+  sourceReviewId String?
+  publishedAt    DateTime?
+  rating         Float?
+  reviewText     String?   @db.Text
+  ownerResponded Boolean   @default(false)
+  capturedAt     DateTime  @default(now())
+
+  profile CompetitorGbpProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId, publishedAt])
+  @@map("gbp_reviews_competitors")
+}
+
+model CompetitorAuditSnapshot {
+  id            String   @id @default(cuid())
+  competitorId  String
+  capturedAt    DateTime @default(now())
+  status        String   @default("COMPLETE")
+  websiteJson   Json?
+  organicJson   Json?
+  reviewMetrics Json?
+  costUsd       Float?
+  errorMessage  String?  @db.Text
+
+  competitor CompetitorBrand @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+
+  @@index([competitorId, capturedAt])
+  @@map("competitor_audit_snapshots")
+}
+
+model CompetitorGeoSearchPoint {
+  id              String   @id @default(cuid())
+  companyId       String
+  label           String?
+  latitude        Float
+  longitude       Float
+  territorySource String   @default("TRACKED_CITY")
+  createdAt       DateTime @default(now())
+
+  company  Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  rankings CompetitorLocalRanking[]
+
+  @@index([companyId])
+  @@map("geo_search_points")
+}
+
+model CompetitorLocalSearchRun {
+  id           String    @id @default(cuid())
+  companyId    String
+  keyword      String
+  surface      String    @default("MAPS")
+  device       String    @default("mobile")
+  zoom         Int       @default(15)
+  status       String    @default("PENDING")
+  pointCount   Int       @default(0)
+  completedAt  DateTime?
+  costUsd      Float?
+  errorMessage String?   @db.Text
+  createdAt    DateTime  @default(now())
+
+  company  Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  rankings CompetitorLocalRanking[]
+
+  @@index([companyId, createdAt])
+  @@map("local_search_runs")
+}
+
+model CompetitorLocalRanking {
+  id                  String   @id @default(cuid())
+  runId               String
+  pointId             String
+  competitorId        String?
+  businessName        String
+  placeId             String?
+  cid                 String?
+  rankGroup           Int?
+  rankAbsolute        Int?
+  isPaid              Boolean  @default(false)
+  businessLatitude    Float?
+  businessLongitude   Float?
+  businessStatus      String?
+  rating              Float?
+  reviewCount         Int?
+  localJustifications Json?
+  rawJson             Json
+  capturedAt          DateTime @default(now())
+
+  run        CompetitorLocalSearchRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  point      CompetitorGeoSearchPoint @relation(fields: [pointId], references: [id], onDelete: Cascade)
+  competitor CompetitorBrand?         @relation(fields: [competitorId], references: [id], onDelete: SetNull)
+
+  @@index([runId, pointId])
+  @@index([competitorId, capturedAt])
+  @@index([placeId])
+  @@index([cid])
+  @@map("local_rankings")
+}
+
+model CompetitorBacklinkSnapshot {
+  id               String   @id @default(cuid())
+  competitorId     String
+  domain           String
+  capturedAt       DateTime @default(now())
+  rank             Int?
+  backlinks        Int?
+  referringDomains Int?
+  referringIps     Int?
+  referringSubnets Int?
+  brokenBacklinks  Int?
+  brokenPages      Int?
+  rawJson          Json
+
+  competitor CompetitorBrand @relation(fields: [competitorId], references: [id], onDelete: Cascade)
+
+  @@index([competitorId, capturedAt])
+  @@map("backlink_snapshots")
 }
 
 model User {

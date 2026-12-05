@@ -1130,10 +1130,109 @@ async function ensureMessageReadReceipts() {
   console.log("Ensured internal SMS read receipt table");
 }
 
+async function ensureCompetitorAnalysisSchema() {
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS "competitor_brands" (
+      "id" TEXT NOT NULL, "companyId" TEXT NOT NULL, "name" TEXT NOT NULL,
+      "websiteUrl" TEXT, "domain" TEXT, "notes" TEXT, "isActive" BOOLEAN NOT NULL DEFAULT true,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL,
+      CONSTRAINT "competitor_brands_pkey" PRIMARY KEY ("id"))`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "competitor_brands_companyId_name_key" ON "competitor_brands"("companyId", "name")`,
+    `CREATE INDEX IF NOT EXISTS "competitor_brands_companyId_isActive_idx" ON "competitor_brands"("companyId", "isActive")`,
+    `CREATE TABLE IF NOT EXISTS "gbp_profiles" (
+      "id" TEXT NOT NULL, "competitorId" TEXT NOT NULL, "title" TEXT NOT NULL,
+      "placeId" TEXT, "cid" TEXT, "address" TEXT, "latitude" DOUBLE PRECISION, "longitude" DOUBLE PRECISION,
+      "primaryCategory" TEXT, "additionalCategories" JSONB, "phone" TEXT, "websiteUrl" TEXT, "domain" TEXT,
+      "isPrimary" BOOLEAN NOT NULL DEFAULT true, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL, CONSTRAINT "gbp_profiles_pkey" PRIMARY KEY ("id"))`,
+    `CREATE INDEX IF NOT EXISTS "gbp_profiles_competitorId_idx" ON "gbp_profiles"("competitorId")`,
+    `CREATE INDEX IF NOT EXISTS "gbp_profiles_placeId_idx" ON "gbp_profiles"("placeId")`,
+    `CREATE INDEX IF NOT EXISTS "gbp_profiles_cid_idx" ON "gbp_profiles"("cid")`,
+    `CREATE TABLE IF NOT EXISTS "gbp_profile_snapshots" (
+      "id" TEXT NOT NULL, "profileId" TEXT NOT NULL, "capturedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "rating" DOUBLE PRECISION, "reviewCount" INTEGER, "ratingDistribution" JSONB, "placeTopics" JSONB,
+      "workHours" JSONB, "totalPhotos" INTEGER, "description" TEXT, "isClaimed" BOOLEAN,
+      "attributes" JSONB, "localBusinessLinks" JSONB, "rawJson" JSONB NOT NULL,
+      CONSTRAINT "gbp_profile_snapshots_pkey" PRIMARY KEY ("id"))`,
+    `CREATE INDEX IF NOT EXISTS "gbp_profile_snapshots_profileId_capturedAt_idx" ON "gbp_profile_snapshots"("profileId", "capturedAt")`,
+    `CREATE TABLE IF NOT EXISTS "gbp_services" (
+      "id" TEXT NOT NULL, "profileId" TEXT NOT NULL, "name" TEXT NOT NULL, "category" TEXT,
+      "description" TEXT, "price" TEXT, "capturedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "gbp_services_pkey" PRIMARY KEY ("id"))`,
+    `CREATE INDEX IF NOT EXISTS "gbp_services_profileId_capturedAt_idx" ON "gbp_services"("profileId", "capturedAt")`,
+    `CREATE TABLE IF NOT EXISTS "gbp_reviews_competitors" (
+      "id" TEXT NOT NULL, "profileId" TEXT NOT NULL, "sourceReviewId" TEXT, "publishedAt" TIMESTAMP(3),
+      "rating" DOUBLE PRECISION, "reviewText" TEXT, "ownerResponded" BOOLEAN NOT NULL DEFAULT false,
+      "capturedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "gbp_reviews_competitors_pkey" PRIMARY KEY ("id"))`,
+    `CREATE INDEX IF NOT EXISTS "gbp_reviews_competitors_profileId_publishedAt_idx" ON "gbp_reviews_competitors"("profileId", "publishedAt")`,
+    `CREATE TABLE IF NOT EXISTS "competitor_audit_snapshots" (
+      "id" TEXT NOT NULL, "competitorId" TEXT NOT NULL, "capturedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "status" TEXT NOT NULL DEFAULT 'COMPLETE', "websiteJson" JSONB, "organicJson" JSONB,
+      "reviewMetrics" JSONB, "costUsd" DOUBLE PRECISION, "errorMessage" TEXT,
+      CONSTRAINT "competitor_audit_snapshots_pkey" PRIMARY KEY ("id"))`,
+    `CREATE INDEX IF NOT EXISTS "competitor_audit_snapshots_competitorId_capturedAt_idx" ON "competitor_audit_snapshots"("competitorId", "capturedAt")`,
+    `CREATE TABLE IF NOT EXISTS "geo_search_points" (
+      "id" TEXT NOT NULL, "companyId" TEXT NOT NULL, "label" TEXT, "latitude" DOUBLE PRECISION NOT NULL,
+      "longitude" DOUBLE PRECISION NOT NULL, "territorySource" TEXT NOT NULL DEFAULT 'TRACKED_CITY',
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "geo_search_points_pkey" PRIMARY KEY ("id"))`,
+    `CREATE INDEX IF NOT EXISTS "geo_search_points_companyId_idx" ON "geo_search_points"("companyId")`,
+    `CREATE TABLE IF NOT EXISTS "local_search_runs" (
+      "id" TEXT NOT NULL, "companyId" TEXT NOT NULL, "keyword" TEXT NOT NULL, "surface" TEXT NOT NULL DEFAULT 'MAPS',
+      "device" TEXT NOT NULL DEFAULT 'mobile', "zoom" INTEGER NOT NULL DEFAULT 15, "status" TEXT NOT NULL DEFAULT 'PENDING',
+      "pointCount" INTEGER NOT NULL DEFAULT 0, "completedAt" TIMESTAMP(3), "costUsd" DOUBLE PRECISION,
+      "errorMessage" TEXT, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "local_search_runs_pkey" PRIMARY KEY ("id"))`,
+    `CREATE INDEX IF NOT EXISTS "local_search_runs_companyId_createdAt_idx" ON "local_search_runs"("companyId", "createdAt")`,
+    `CREATE TABLE IF NOT EXISTS "local_rankings" (
+      "id" TEXT NOT NULL, "runId" TEXT NOT NULL, "pointId" TEXT NOT NULL, "competitorId" TEXT,
+      "businessName" TEXT NOT NULL, "placeId" TEXT, "cid" TEXT, "rankGroup" INTEGER, "rankAbsolute" INTEGER,
+      "isPaid" BOOLEAN NOT NULL DEFAULT false, "businessLatitude" DOUBLE PRECISION, "businessLongitude" DOUBLE PRECISION,
+      "businessStatus" TEXT, "rating" DOUBLE PRECISION, "reviewCount" INTEGER, "localJustifications" JSONB,
+      "rawJson" JSONB NOT NULL, "capturedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "local_rankings_pkey" PRIMARY KEY ("id"))`,
+    `CREATE INDEX IF NOT EXISTS "local_rankings_runId_pointId_idx" ON "local_rankings"("runId", "pointId")`,
+    `CREATE INDEX IF NOT EXISTS "local_rankings_competitorId_capturedAt_idx" ON "local_rankings"("competitorId", "capturedAt")`,
+    `CREATE INDEX IF NOT EXISTS "local_rankings_placeId_idx" ON "local_rankings"("placeId")`,
+    `CREATE INDEX IF NOT EXISTS "local_rankings_cid_idx" ON "local_rankings"("cid")`,
+    `CREATE TABLE IF NOT EXISTS "backlink_snapshots" (
+      "id" TEXT NOT NULL, "competitorId" TEXT NOT NULL, "domain" TEXT NOT NULL,
+      "capturedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "rank" INTEGER, "backlinks" INTEGER,
+      "referringDomains" INTEGER, "referringIps" INTEGER, "referringSubnets" INTEGER,
+      "brokenBacklinks" INTEGER, "brokenPages" INTEGER, "rawJson" JSONB NOT NULL,
+      CONSTRAINT "backlink_snapshots_pkey" PRIMARY KEY ("id"))`,
+    `CREATE INDEX IF NOT EXISTS "backlink_snapshots_competitorId_capturedAt_idx" ON "backlink_snapshots"("competitorId", "capturedAt")`,
+  ];
+  for (const statement of statements) await prisma.$executeRawUnsafe(statement);
+
+  const foreignKeys = [
+    `ALTER TABLE "competitor_brands" ADD CONSTRAINT "competitor_brands_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+    `ALTER TABLE "gbp_profiles" ADD CONSTRAINT "gbp_profiles_competitorId_fkey" FOREIGN KEY ("competitorId") REFERENCES "competitor_brands"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+    `ALTER TABLE "gbp_profile_snapshots" ADD CONSTRAINT "gbp_profile_snapshots_profileId_fkey" FOREIGN KEY ("profileId") REFERENCES "gbp_profiles"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+    `ALTER TABLE "gbp_services" ADD CONSTRAINT "gbp_services_profileId_fkey" FOREIGN KEY ("profileId") REFERENCES "gbp_profiles"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+    `ALTER TABLE "gbp_reviews_competitors" ADD CONSTRAINT "gbp_reviews_competitors_profileId_fkey" FOREIGN KEY ("profileId") REFERENCES "gbp_profiles"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+    `ALTER TABLE "competitor_audit_snapshots" ADD CONSTRAINT "competitor_audit_snapshots_competitorId_fkey" FOREIGN KEY ("competitorId") REFERENCES "competitor_brands"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+    `ALTER TABLE "geo_search_points" ADD CONSTRAINT "geo_search_points_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+    `ALTER TABLE "local_search_runs" ADD CONSTRAINT "local_search_runs_companyId_fkey" FOREIGN KEY ("companyId") REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+    `ALTER TABLE "local_rankings" ADD CONSTRAINT "local_rankings_runId_fkey" FOREIGN KEY ("runId") REFERENCES "local_search_runs"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+    `ALTER TABLE "local_rankings" ADD CONSTRAINT "local_rankings_pointId_fkey" FOREIGN KEY ("pointId") REFERENCES "geo_search_points"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+    `ALTER TABLE "local_rankings" ADD CONSTRAINT "local_rankings_competitorId_fkey" FOREIGN KEY ("competitorId") REFERENCES "competitor_brands"("id") ON DELETE SET NULL ON UPDATE CASCADE`,
+    `ALTER TABLE "backlink_snapshots" ADD CONSTRAINT "backlink_snapshots_competitorId_fkey" FOREIGN KEY ("competitorId") REFERENCES "competitor_brands"("id") ON DELETE CASCADE ON UPDATE CASCADE`,
+  ];
+  for (const statement of foreignKeys) {
+    try { await prisma.$executeRawUnsafe(statement); } catch (error) {
+      if (!(error instanceof Error) || !/already exists|duplicate/i.test(error.message)) throw error;
+    }
+  }
+  console.log("Ensured competitor analysis tables");
+}
+
 async function main() {
   // This must stay first: generated Prisma model queries include affiliate
   // fields even when the feature itself is not being used.
   await ensureAffiliateSchema();
+  await ensureCompetitorAnalysisSchema();
   await ensureBulbPrepSchema();
   await ensureEstimateSenderAttribution();
   await ensureMarketerRole();
