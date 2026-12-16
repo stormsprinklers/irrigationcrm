@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { customerSegmentWhere } from "@/lib/customers/lifetime-value";
+import { phoneDigitsKey } from "@/lib/inbox/phone";
 import type { CustomerDTO, CustomerListFilters, CustomerPropertyDTO } from "./types";
 
 export const customerInclude = {
@@ -92,21 +93,28 @@ export function serializeProperty(property: {
   };
 }
 
-function customerListWhere(companyId: string, filters: CustomerListFilters = {}) {
-  const where: Prisma.CustomerWhereInput = { companyId, givingProgramOnly: false };
+export function customerListWhere(companyId: string, filters: CustomerListFilters = {}) {
+  const where: Prisma.CustomerWhereInput = { companyId };
+  // Scheduling and customer pickers use typed searches. Keep Giving submissions
+  // out of ordinary lists without changing their marketing or pipeline eligibility.
+  if (!filters.search?.trim()) where.givingProgramOnly = false;
   const and: Prisma.CustomerWhereInput[] = [];
 
   if (filters.search?.trim()) {
     const q = filters.search.trim();
+    const digits = /^[+()\d.\s-]+$/.test(q) ? phoneDigitsKey(q) : null;
+    const phoneTerms = digits && digits.length >= 3 && digits !== q ? [q, digits] : [q];
     and.push({
       OR: [
         { name: { contains: q, mode: "insensitive" } },
         { email: { contains: q, mode: "insensitive" } },
-        { phone: { contains: q, mode: "insensitive" } },
         { companyName: { contains: q, mode: "insensitive" } },
         { address: { contains: q, mode: "insensitive" } },
         { city: { contains: q, mode: "insensitive" } },
-        { phones: { some: { phone: { contains: q, mode: "insensitive" } } } },
+        ...phoneTerms.flatMap((contains) => [
+          { phone: { contains } },
+          { phones: { some: { phone: { contains } } } },
+        ]),
       ],
     });
   }

@@ -43,6 +43,7 @@ export function AddCustomerQuickDialog({ open, prefill, onClose, onCreated }: Pr
   const activeCall = voice?.activeCall ?? null;
   const callPhone = activeCall?.remoteNumber || activeCall?.callerInfo?.phone || "";
   const [saving, setSaving] = useState(false);
+  const [givingContact, setGivingContact] = useState<CustomerDTO | null>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -51,6 +52,7 @@ export function AddCustomerQuickDialog({ open, prefill, onClose, onCreated }: Pr
 
   useEffect(() => {
     if (!open) return;
+    setGivingContact(null);
     setFirstName(prefill?.firstName ?? "");
     setLastName(prefill?.lastName ?? "");
     setEmail("");
@@ -103,14 +105,18 @@ export function AddCustomerQuickDialog({ open, prefill, onClose, onCreated }: Pr
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.status === 409 && typeof data.existingCustomerId === "string") {
+      if (res.status === 409 && typeof data?.existingCustomerId === "string") {
+        if (data.givingContact?.id === data.existingCustomerId) {
+          setGivingContact(data.givingContact);
+          return;
+        }
         toast.info(data.error ?? "A matching customer already exists");
         window.location.href = `/customers/${data.existingCustomerId}`;
         onClose();
         return;
       }
-      if (!res.ok) {
-        toast.error(data.error ?? "Failed to create customer");
+      if (res.status !== 201 || typeof data?.id !== "string" || !data.id.trim()) {
+        toast.error(data?.error ?? "Could not confirm the save. Search for the customer before retrying.");
         return;
       }
       toast.success("Customer added");
@@ -142,6 +148,24 @@ export function AddCustomerQuickDialog({ open, prefill, onClose, onCreated }: Pr
           </Button>
         </div>
 
+        {givingContact ? (
+          <div className="space-y-3 overflow-y-auto p-4 text-sm">
+            <p>This phone or email matches a Share the Cheer contact.</p>
+            <div>
+              <strong>{givingContact.name}</strong>
+              <p>{[formatPhoneDisplay(givingContact.phone), givingContact.email].filter(Boolean).join(" · ")}</p>
+              <p>{[givingContact.address, givingContact.city].filter(Boolean).join(", ")}</p>
+            </div>
+            <p>Using this contact keeps the existing details. Changes entered here won’t be saved.</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setGivingContact(null)}>Back to form</Button>
+              <Button type="button" onClick={() => {
+                onCreated(givingContact);
+                onClose();
+              }}>Use existing contact</Button>
+            </div>
+          </div>
+        ) : (
         <form className="min-h-0 flex-1 overflow-y-auto p-4" onSubmit={(e) => void handleSubmit(e)}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -211,6 +235,7 @@ export function AddCustomerQuickDialog({ open, prefill, onClose, onCreated }: Pr
             </Button>
           </div>
         </form>
+        )}
       </div>
     </div>,
     document.body

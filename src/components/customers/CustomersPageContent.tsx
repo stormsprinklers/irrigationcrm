@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useSession } from "next-auth/react";
 import type { SortingState } from "@tanstack/react-table";
 import { CustomerTable } from "@/components/customers/CustomerTable";
@@ -211,7 +212,7 @@ export default function CustomersPageContent({ segment }: Props) {
             : isContacts
               ? searchingAllPeople
                 ? `${total} matching customers and contacts`
-                : `${total} people with no lifetime value — never billed for work`
+                : `${total} contacts without paid work`
               : searchingAllPeople
                 ? `${total} matching customers and contacts`
                 : `${total} customers with paid work`
@@ -236,11 +237,17 @@ export default function CustomersPageContent({ segment }: Props) {
 
       <div className="mb-4 space-y-3">
         <Input
-          placeholder="Search name, email, phone..."
+          placeholder="Search customers and contacts"
           value={filters.search ?? ""}
           onChange={(e) => updateFilter("search", e.target.value)}
           className="max-w-md"
         />
+        {!isContacts && !searchingAllPeople && (
+          <p className="text-sm text-muted-foreground">
+            New customers appear in <Link className="underline" href="/customers/contacts">Contacts</Link> until their first payment.
+            Search both lists here by name, email, or phone.
+          </p>
+        )}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Input
             placeholder="City"

@@ -74,7 +74,7 @@ export default function GivingLeadsPage() {
       <PageHeader
         breadcrumb={["Customers", "Giving"]}
         title="Giving"
-        subtitle="Share the Cheer nominations and partner offers. These submissions stay out of the sales pipeline and automated follow-ups."
+        subtitle="To schedule an appointment, search for the linked contact by name, phone, or email in the scheduler. Giving submissions stay out of the sales pipeline and automated follow-ups."
       />
 
       <div className="mb-4 flex flex-wrap gap-3">

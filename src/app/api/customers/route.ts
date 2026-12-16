@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { forbiddenForFieldRole, badRequestResponse, forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
-import { countCustomers, listCustomers, serializeCustomer } from "@/lib/customers/queries";
+import { forbiddenForFieldRole, badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
+import { countCustomers, getCustomerForCompany, listCustomers, serializeCustomer } from "@/lib/customers/queries";
 import { parseCustomerRecordSegment } from "@/lib/customers/lifetime-value";
 import { findCustomerByContact } from "@/lib/inbox/customer-lookup";
 import { normalizePhone } from "@/lib/inbox/phone";
@@ -50,11 +50,15 @@ export async function POST(request: NextRequest) {
     const email = body.email ? String(body.email).trim().toLowerCase() : null;
     const existing = await findCustomerByContact(user.companyId, { phone, email });
     if (existing) {
+      const match = await getCustomerForCompany(user.companyId, existing.id);
       return NextResponse.json(
         {
           error: `A matching customer already exists: ${existing.name}`,
           existingCustomerId: existing.id,
           existingCustomerName: existing.name,
+          givingContact: match?.givingProgramOnly && match.status === "ACTIVE" && !match.doNotService
+            ? serializeCustomer(match)
+            : undefined,
         },
         { status: 409 }
       );
@@ -78,11 +82,15 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const { autoEnrollCustomerIfEnabled } = await import("@/lib/referrals/members");
-    void autoEnrollCustomerIfEnabled(user.companyId, customer.id).catch(() => {});
+    void import("@/lib/referrals/members")
+      .then(({ autoEnrollCustomerIfEnabled }) => autoEnrollCustomerIfEnabled(user.companyId, customer.id))
+      .catch(() => console.error("Customer referral enrollment failed", customer.id));
 
     return NextResponse.json(serializeCustomer(customer), { status: 201 });
-  } catch {
-    return unauthorizedResponse();
+  } catch (error) {
+    if (error instanceof Error && error.message === "Unauthorized") return unauthorizedResponse();
+    console.error("Customer creation failed", error instanceof Error ? error.name : "Unknown error",
+      error && typeof error === "object" && "code" in error ? error.code : undefined);
+    return NextResponse.json({ error: "Could not confirm the save. Search for the customer before retrying." }, { status: 500 });
   }
 }
