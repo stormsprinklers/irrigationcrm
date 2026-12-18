@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-04T01:12:33.546Z",
-  "digest": "fb0ba37b7c73e11ff2c364e5c5be38e56c108472b29bb67da0f9868d3d736465",
-  "totalRoutes": 599,
-  "highPriorityRoutes": 137,
+  "generatedAt": "2026-12-18T17:06:00.194Z",
+  "digest": "fef3da19b4fa233a93a2ac140534206532b4cfbddb577337a3aefa14f9e6c081",
+  "totalRoutes": 615,
+  "highPriorityRoutes": 140,
   "middlewareOnlyRoutes": 0,
-  "mutatingRoutes": 442,
+  "mutatingRoutes": 453,
   "rows": [
     {
       "route": "/api/account/companies/find",
@@ -410,6 +410,19 @@
       "source": "src/app/api/cron/google-reviews/route.ts"
     },
     {
+      "route": "/api/cron/marketing/competitor-reviews",
+      "methods": "GET",
+      "audience": "scheduler",
+      "authentication": "cron-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "not-local",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "present",
+      "reviewPriority": "high",
+      "source": "src/app/api/cron/marketing/competitor-reviews/route.ts"
+    },
+    {
       "route": "/api/cron/marketing/drip",
       "methods": "GET",
       "audience": "scheduler",
@@ -460,6 +473,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "high",
       "source": "src/app/api/cron/marketing/spend-sync/route.ts"
+    },
+    {
+      "route": "/api/cron/marketing/technical-seo",
+      "methods": "GET",
+      "audience": "scheduler",
+      "authentication": "cron-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "not-local",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/cron/marketing/technical-seo/route.ts"
     },
     {
       "route": "/api/cron/notifications",
@@ -1931,6 +1957,19 @@
       "source": "src/app/api/integrations/website/careers/route.ts"
     },
     {
+      "route": "/api/integrations/website/crawler",
+      "methods": "POST",
+      "audience": "integration",
+      "authentication": "integration-key",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/integrations/website/crawler/route.ts"
+    },
+    {
       "route": "/api/integrations/website/events",
       "methods": "POST",
       "audience": "integration",
@@ -2607,6 +2646,149 @@
       "source": "src/app/api/marketing/campaigns/test-email/route.ts"
     },
     {
+      "route": "/api/marketing/competitors/:id/audit",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/[id]/audit/route.ts"
+    },
+    {
+      "route": "/api/marketing/competitors/:id/locations",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/[id]/locations/route.ts"
+    },
+    {
+      "route": "/api/marketing/competitors/:id/reviews",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/[id]/reviews/route.ts"
+    },
+    {
+      "route": "/api/marketing/competitors/:id",
+      "methods": "DELETE",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/[id]/route.ts"
+    },
+    {
+      "route": "/api/marketing/competitors/discover",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "not-local",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/discover/route.ts"
+    },
+    {
+      "route": "/api/marketing/competitors/export",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "present",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/export/route.ts"
+    },
+    {
+      "route": "/api/marketing/competitors/grid",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/grid/route.ts"
+    },
+    {
+      "route": "/api/marketing/competitors/repair-organic-links",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/repair-organic-links/route.ts"
+    },
+    {
+      "route": "/api/marketing/competitors",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/route.ts"
+    },
+    {
+      "route": "/api/marketing/competitors/scan",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/scan/route.ts"
+    },
+    {
+      "route": "/api/marketing/competitors/simulate",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/competitors/simulate/route.ts"
+    },
+    {
       "route": "/api/marketing/google-ads/callback",
       "methods": "GET",
       "audience": "oauth-provider",
@@ -3179,6 +3361,19 @@
       "source": "src/app/api/marketing/referrals/settings/route.ts"
     },
     {
+      "route": "/api/marketing/reports/:kind",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/reports/[kind]/route.ts"
+    },
+    {
       "route": "/api/marketing/search-console/callback",
       "methods": "GET",
       "audience": "oauth-provider",
@@ -3268,6 +3463,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/marketing/search-console/status/route.ts"
+    },
+    {
+      "route": "/api/marketing/seo/monitor",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/seo/monitor/route.ts"
     },
     {
       "route": "/api/marketing/seo/recommendations",

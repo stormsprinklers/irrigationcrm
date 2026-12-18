@@ -6,6 +6,7 @@ import { SeoRecommendationsPanel } from "@/components/marketing/SeoRecommendatio
 import { SerpRankingPanel } from "@/components/marketing/SerpRankingPanel";
 import { WebsiteAnalyticsPanel } from "@/components/marketing/WebsiteAnalyticsPanel";
 import { MarketingPdfExport } from "@/components/marketing/MarketingPdfExport";
+import { TechnicalSeoPanel } from "@/components/marketing/TechnicalSeoPanel";
 
 export default function MarketingSeoPage() {
   return (
@@ -24,6 +25,7 @@ export default function MarketingSeoPage() {
         <aside className="min-w-0"><SerpRankingPanel variant="organic" compact /></aside>
       </div>
 
+      <TechnicalSeoPanel />
       <div className="mb-8">
         <Suspense fallback={<p className="text-sm text-muted-foreground">Loading Search Console...</p>}>
           <SearchConsolePanel />

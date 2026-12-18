@@ -3,6 +3,10 @@
   "buildCommand": "npm run vercel-build",
   "crons": [
     {
+      "path": "/api/cron/marketing/technical-seo",
+      "schedule": "23 */6 * * *"
+    },
+    {
       "path": "/api/cron/marketing/drip",
       "schedule": "* * * * *"
     },
