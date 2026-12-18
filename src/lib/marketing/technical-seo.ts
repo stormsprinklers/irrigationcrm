@@ -46,7 +46,7 @@ export function pageCheck(html: string, url: string, header = "") {
   if (!title || !description) throw new Error("Missing title or description");
   const schema = $('script[type="application/ld+json"]').toArray().map(node => JSON.parse($(node).text()));
   const graph = schema.flatMap(entry => entry["@graph"] ?? entry);
-  const business = graph.find(entry => entry["@type"] === "LocalBusiness");
+  const business = graph.find(entry => ["LocalBusiness", "HomeAndConstructionBusiness"].includes(entry["@type"]));
   const path = new URL(url).pathname;
   if (business && (business["@id"] !== origin + "/#organization" ||
       !business.sameAs?.some((v: string) => v.includes("ChIJq54JRftPbkQRdh-2tyg5yYA")))) {
