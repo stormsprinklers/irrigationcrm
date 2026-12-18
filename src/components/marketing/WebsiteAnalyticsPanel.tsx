@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { format } from "date-fns";
+
 import { BarChart3, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import {
 type RankedRow = { label: string; count: number };
 
 type WebsiteAnalyticsReport = {
+  unmatchedClicks: { phone: number; sms: number };
   totalVisitors: number;
   daily: (Omit<WebsiteAnalyticsReport, "daily" | "from" | "to" | "days"> & { date: string })[];
   totalEvents: number;
@@ -40,6 +41,8 @@ type WebsiteAnalyticsReport = {
   topUtmSources: RankedRow[];
   topUtmCampaigns: RankedRow[];
   topSourceBuckets: RankedRow[];
+  assistants: { source: string; visits: number; careers: number; serviceVisits: number; actions: number; bookings: number }[];
+  aiLandingPages: RankedRow[];
   from: string;
   to: string;
   days: number;
@@ -58,6 +61,9 @@ function formatDuration(seconds: number | null) {
 }
 
 function formatBucket(label: string) {
+  if (label === "chatgpt") return "ChatGPT";
+  if (label === "gemini") return "Gemini";
+  if (label === "gbp") return "Google Business Profile / Maps";
   return label.replace(/_/g, " ");
 }
 
@@ -138,8 +144,7 @@ export function WebsiteAnalyticsPanel() {
             </p>
             {report ? (
               <p className="mt-1 text-xs text-muted-foreground">
-                {format(new Date(report.from), "MMM d")} –{" "}
-                {format(new Date(report.to), "MMM d, yyyy")}
+                {report.from.slice(0, 10)} – {report.to.slice(0, 10)} UTC
               </p>
             ) : null}
           </div>
@@ -188,7 +193,7 @@ export function WebsiteAnalyticsPanel() {
             columns={3}
             metrics={[
               { label: "Page views", value: formatCount(report.totalPageViews) },
-              { label: "New browsers", value: formatCount(report.totalSessions), hint: "First recorded visit" },
+              { label: "Visits", value: formatCount(report.totalSessions), hint: "New visit after 30 minutes of inactivity" },
               {
                 label: "Phone clicks",
                 value: formatCount(report.conversions.phoneClicks),
@@ -206,9 +211,9 @@ export function WebsiteAnalyticsPanel() {
                 value: formatCount(report.conversions.bookingCompleted),
               },
               {
-                label: "Organic conversions",
+                label: "Google organic actions",
                 value: formatCount(report.conversions.organicConversions),
-                hint: "Google organic attribution",
+                hint: "Phone and SMS taps, forms, pricing completions and bookings",
               },
             ].map((metric, index) => ({ ...metric, trend: report.daily.map((r) => ({ date: r.date, value: [r.totalPageViews, r.totalSessions, r.conversions.phoneClicks, r.conversions.smsClicks, r.conversions.formSubmits, r.conversions.bookingCompleted, r.conversions.organicConversions][index] })) }))}
           />
@@ -251,27 +256,52 @@ export function WebsiteAnalyticsPanel() {
 
             <MarketingSectionCard
               title="Top landing pages"
-              description="First page seen in each new session."
+              description="First page of each visit, including returning browsers."
             >
               <RankedTable rows={report.topLandingPages} emptyLabel="No landing page data yet." />
             </MarketingSectionCard>
 
-            <MarketingSectionCard title="UTM sources" description="Traffic by utm_source parameter.">
+            <MarketingSectionCard title="UTM sources" description="Visits by landing page source tag.">
               <RankedTable rows={report.topUtmSources} emptyLabel="No UTM source data yet." />
             </MarketingSectionCard>
 
             <MarketingSectionCard
               title="UTM campaigns"
-              description="Traffic by utm_campaign parameter."
+              description="Visits by landing page campaign tag."
             >
               <RankedTable rows={report.topUtmCampaigns} emptyLabel="No UTM campaign data yet." />
             </MarketingSectionCard>
           </div>
 
+          <p className="text-xs text-muted-foreground">
+            Excluded from actions because no active page visit could be matched: {formatCount(report.unmatchedClicks.phone)} phone and {formatCount(report.unmatchedClicks.sms)} SMS requests.
+            These may include automated traffic or visitors with tracking blocked.
+          </p>
+          <MarketingSectionCard title="AI referrals" description="Visits identified by referral or campaign data. Mentions without a click and visits without a recognizable source are not measurable here.">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="border-b text-left text-muted-foreground">
+                  {["Source", "Visits", "Service or city entries", "Career entries", "Actions", "Bookings"].map(label =>
+                    <th key={label} className="px-3 py-2 font-medium">{label}</th>)}
+                </tr></thead>
+                <tbody>{report.assistants.map(row => (
+                  <tr key={row.source} className="border-b">
+                    <th className="px-3 py-2 text-left">{formatBucket(row.source)}</th>
+                    {[row.visits, row.serviceVisits, row.careers, row.actions, row.bookings].map((value, index) =>
+                      <td key={index} className="px-3 py-2">{formatCount(value)}</td>)}
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+            <p className="my-3 text-xs text-muted-foreground">Actions include phone and SMS taps, forms, completed pricing requests and bookings. A tap does not confirm a call. Historical referral data may be incomplete.</p>
+            <h3 className="mb-2 font-medium">Top landing pages from AI referrals</h3>
+            <RankedTable rows={report.aiLandingPages} emptyLabel="No attributed AI visits in this period." />
+          </MarketingSectionCard>
+
           {report.topSourceBuckets.length > 0 ? (
             <MarketingSectionCard
               title="Traffic sources"
-              description="Classified source buckets (organic, ads, direct, etc.)."
+              description="One source per visit. Earlier records may retain the original browser source."
             >
               <RankedTable
                 rows={report.topSourceBuckets.map((row) => ({

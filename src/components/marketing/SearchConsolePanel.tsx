@@ -429,10 +429,10 @@ export function SearchConsolePanel() {
               hint: "In selected date range",
             },
             {
-              label: "Organic conversions",
+              label: "Google organic actions",
               value:
                 websiteConversions != null ? formatCount(websiteConversions) : "—",
-              hint: "Website tracking (Google organic)",
+              hint: "Website taps, submissions, pricing completions and bookings",
             },
           ].map((metric, index) => ({ ...metric, unit: index === 3 ? "%" : undefined, trend: index === 5 ? conversionTrend : (dashboard?.daily ?? []).map((r) => ({ date: r.date, value: [r.clicks, r.impressions, r.position || null, r.ctr * 100, r.pagesWithImpressions][index] })) }))}
         />

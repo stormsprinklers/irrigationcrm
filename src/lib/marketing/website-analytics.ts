@@ -1,4 +1,6 @@
 import type { Prisma } from "@prisma/client";
+import { parseAttributionFromMetadata } from "../attribution/normalize";
+import { websiteSource } from "../attribution/website-source";
 import { prisma } from "@/lib/prisma";
 
 type EventRow = {
@@ -23,9 +25,57 @@ function metaNumber(metadata: Prisma.JsonValue, key: string) {
   return Number.isFinite(value) ? value : null;
 }
 
-function metaBool(metadata: Prisma.JsonValue, key: string) {
-  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return false;
-  return (metadata as Record<string, unknown>)[key] === true;
+const VISIT_GAP_MS = 30 * 60_000;
+type VisitEvent = EventRow & {
+  startsVisit: boolean;
+  visitSource: string;
+  visitPath?: string;
+  campaignSource?: string | null;
+  campaign?: string | null;
+};
+
+function eventSource(metadata: Prisma.JsonValue) {
+  const attr = parseAttributionFromMetadata(metadata);
+  return websiteSource(attr.sourceBucket, metaString(metadata, "utm_source") ?? attr.source,
+    attr.referrer, attr.medium);
+}
+
+// ss_sid is a year-long browser ID. Establish visits before slicing into UTC days.
+// In older rows the same tap could be sent by both the browser and the redirect.
+function attributeVisits(events: EventRow[]): VisitEvent[] {
+  const visits = new Map<string, { last: number; source: string; path: string }>();
+  const clicks = new Map<string, { at: number; redirect: boolean }>();
+  const result: VisitEvent[] = [];
+  for (const event of events) {
+    if (event.eventType === "VISITOR_HEARTBEAT") continue;
+    const { sessionId: id, metadata, eventType } = event;
+    const time = event.occurredAt?.getTime() ?? 0;
+    if (id && time && (eventType === "TEL_CLICK" || eventType === "SMS_CLICK")) {
+      const key = JSON.stringify([id, eventType, event.pagePath]);
+      const redirect = metaString(metadata, "track_method") === "server_redirect";
+      const previous = clicks.get(key);
+      if (previous && previous.redirect !== redirect && time - previous.at <= 2000) {
+        clicks.delete(key);
+        continue;
+      }
+      clicks.set(key, { at: time, redirect });
+    }
+    let visit = id ? visits.get(id) : undefined;
+    if (visit && time - visit.last >= VISIT_GAP_MS) visit = undefined;
+    const startsVisit = eventType === "PAGE_VIEW" && !visit && !!id && !id.startsWith("anon-");
+    const pageSource = metaString(metadata, "page_source");
+    if (startsVisit && id) {
+      visit = { last: time, source: pageSource ?? eventSource(metadata), path: event.pagePath ?? "/" };
+      visits.set(id, visit);
+    }
+    if (visit) visit.last = time;
+    result.push({
+      ...event, startsVisit, visitSource: visit?.source ?? eventSource(metadata), visitPath: visit?.path,
+      campaignSource: metaString(metadata, pageSource ? "page_utm_source" : "utm_source"),
+      campaign: metaString(metadata, pageSource ? "page_utm_campaign" : "utm_campaign"),
+    });
+  }
+  return result;
 }
 
 function isHomePath(pagePath: string | null) {
@@ -41,7 +91,7 @@ export async function getWebsiteAnalyticsReport(
       companyId,
       source: "WEBSITE",
       eventType: { not: "VISITOR_HEARTBEAT" },
-      occurredAt: { gte: params.from, lte: params.to },
+      occurredAt: { gte: new Date(params.from.getTime() - VISIT_GAP_MS), lte: params.to },
     },
     select: {
       eventType: true,
@@ -53,11 +103,18 @@ export async function getWebsiteAnalyticsReport(
     orderBy: { occurredAt: "asc" },
   });
 
-  return { ...summarizeWebsiteEvents(events), daily: summarizeWebsiteTimeline(events, params) };
+  const rows = attributeVisits(events).filter(row => row.occurredAt! >= params.from);
+  const byType = new Map<string, number>();
+  for (const row of rows) byType.set(row.eventType, (byType.get(row.eventType) ?? 0) + 1);
+  return { ...summarizeRows(rows), byType: Array.from(byType, ([eventType, count]) => ({ eventType, count })), daily: dailyRows(rows, params) };
 }
 
 export function summarizeWebsiteTimeline(events: EventRow[], params: { from: Date; to: Date }) {
-  const byDate = new Map<string, EventRow[]>();
+  return dailyRows(attributeVisits(events), params);
+}
+
+function dailyRows(events: VisitEvent[], params: { from: Date; to: Date }) {
+  const byDate = new Map<string, VisitEvent[]>();
   const day = new Date(params.from);
   day.setUTCHours(0, 0, 0, 0);
   while (day <= params.to) {
@@ -67,10 +124,18 @@ export function summarizeWebsiteTimeline(events: EventRow[], params: { from: Dat
   for (const event of events) {
     if (event.occurredAt && event.occurredAt >= params.from && event.occurredAt <= params.to) byDate.get(event.occurredAt.toISOString().slice(0, 10))?.push(event);
   }
-  return [...byDate].map(([date, rows]) => ({ date, ...summarizeWebsiteEvents(rows) }));
+  return [...byDate].map(([date, rows]) => ({ date, ...summarizeRows(rows) }));
 }
 
 export function summarizeWebsiteEvents(events: EventRow[]) {
+  return summarizeRows(attributeVisits(events));
+}
+
+function summarizeRows(events: VisitEvent[]) {
+  const assistants = ["chatgpt", "gemini"].map(source => ({
+    source, visits: 0, careers: 0, serviceVisits: 0, actions: 0, bookings: 0,
+  }));
+  const aiPages = new Map<string, number>();
   const pageViews = new Map<string, number>();
   const landingPages = new Map<string, number>();
   const utmSources = new Map<string, number>();
@@ -83,11 +148,14 @@ export function summarizeWebsiteEvents(events: EventRow[]) {
   let homepageDwellSamples = 0;
   let homepageDwellTotalSeconds = 0;
   const dwellByPageView = new Map<string, number>();
+  let unmatchedPhone = 0;
+  let unmatchedSms = 0;
   let phoneClicks = 0;
   let smsClicks = 0;
   let formSubmits = 0;
   let bookingCompleted = 0;
   let organicConversions = 0;
+  let pricingCompleted = 0;
 
   const conversionTypes = new Set([
     "TEL_CLICK",
@@ -98,13 +166,29 @@ export function summarizeWebsiteEvents(events: EventRow[]) {
   ]);
 
   for (const event of events) {
-    if (event.eventType === "VISITOR_HEARTBEAT") continue;
-    if (event.sessionId) visitors.add(event.sessionId);
+    if (event.eventType === "PAGE_VIEW" && event.sessionId && !event.sessionId.startsWith("anon-")) {
+      visitors.add(event.sessionId);
+    }
+    if (!event.visitPath && event.eventType === "TEL_CLICK") {
+      unmatchedPhone++;
+      continue;
+    }
+    if (!event.visitPath && event.eventType === "SMS_CLICK") {
+      unmatchedSms++;
+      continue;
+    }
     const path = event.pagePath ?? "/";
+    const assistant = assistants.find(row => row.source === event.visitSource);
 
     if (event.eventType === "PAGE_VIEW") {
       pageViews.set(path, (pageViews.get(path) ?? 0) + 1);
-      if (metaBool(event.metadata, "is_new_session")) {
+      if (event.startsVisit) {
+        if (assistant) {
+          assistant.visits++;
+          if (/^\/careers(\/|$)/.test(path)) assistant.careers++;
+          if (/^\/(sprinkler-|drip-irrigation|commercial-irrigation|stop-and-waste-valve-repair)/.test(path)) assistant.serviceVisits++;
+          aiPages.set(path, (aiPages.get(path) ?? 0) + 1);
+        }
         landingPages.set(path, (landingPages.get(path) ?? 0) + 1);
       }
     }
@@ -132,16 +216,17 @@ export function summarizeWebsiteEvents(events: EventRow[]) {
     if (event.eventType === "FORM_SUBMIT") formSubmits += 1;
     if (event.eventType === "BOOKING_COMPLETED") bookingCompleted += 1;
 
+    if (event.eventType === "PRICING_COMPLETED") pricingCompleted++;
     if (conversionTypes.has(event.eventType)) {
-      const bucket = metaString(event.metadata, "source_bucket");
-      if (bucket === "google_organic") organicConversions += 1;
+      if (event.visitSource === "google_organic") organicConversions++;
+      if (assistant && event.visitPath) {
+        assistant.actions++;
+        if (event.eventType === "BOOKING_COMPLETED") assistant.bookings++;
+      }
     }
 
-    const utmSource = metaString(event.metadata, "utm_source");
-    const utmCampaign = metaString(event.metadata, "utm_campaign");
-    const sourceBucket = metaString(event.metadata, "source_bucket");
-
-    if (event.eventType === "PAGE_VIEW") {
+    if (event.startsVisit) {
+      const { campaignSource: utmSource, campaign: utmCampaign, visitSource: sourceBucket } = event;
       if (utmSource) utmSources.set(utmSource, (utmSources.get(utmSource) ?? 0) + 1);
       if (utmCampaign) utmCampaigns.set(utmCampaign, (utmCampaigns.get(utmCampaign) ?? 0) + 1);
       if (sourceBucket) sourceBuckets.set(sourceBucket, (sourceBuckets.get(sourceBucket) ?? 0) + 1);
@@ -160,7 +245,7 @@ export function summarizeWebsiteEvents(events: EventRow[]) {
   homepageDwellTotalSeconds += [...dwellByPageView.values()].reduce((sum, seconds) => sum + seconds, 0);
 
   return {
-    totalEvents: events.filter((e) => e.eventType !== "VISITOR_HEARTBEAT").length,
+    totalEvents: events.length,
     totalVisitors: visitors.size,
     totalPageViews,
     totalSessions,
@@ -173,18 +258,22 @@ export function summarizeWebsiteEvents(events: EventRow[]) {
           : null,
       dwellSamples: homepageDwellSamples,
     },
+    unmatchedClicks: { phone: unmatchedPhone, sms: unmatchedSms },
     conversions: {
       phoneClicks,
       smsClicks,
       formSubmits,
       bookingCompleted,
       organicConversions,
-      total: phoneClicks + smsClicks + formSubmits + bookingCompleted,
+      pricingCompleted,
+      total: phoneClicks + smsClicks + formSubmits + bookingCompleted + pricingCompleted,
     },
     topPages: sortEntries(pageViews),
     topLandingPages: sortEntries(landingPages),
     topUtmSources: sortEntries(utmSources),
     topUtmCampaigns: sortEntries(utmCampaigns),
-    topSourceBuckets: sortEntries(sourceBuckets),
+    topSourceBuckets: sortEntries(sourceBuckets, sourceBuckets.size),
+    assistants,
+    aiLandingPages: sortEntries(aiPages),
   };
 }

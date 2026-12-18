@@ -4,6 +4,7 @@ import {
   recordTouchEvent,
   resolvePersonByPhone,
 } from "@/lib/attribution";
+import { getWebsiteAnalyticsReport } from "./website-analytics";
 import { prisma } from "@/lib/prisma";
 import type { WebsiteEventInput } from "@/lib/integrations/schemas";
 
@@ -36,17 +37,13 @@ export async function recordMarketingEvent(companyId: string, input: WebsiteEven
   });
 
   const clickTypes = new Set(["TEL_CLICK", "SMS_CLICK"]);
-  if (clickTypes.has(input.eventType)) {
+  if (clickTypes.has(input.eventType) && input.sessionId && !input.sessionId.startsWith("anon-")) {
     const meta =
       input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata)
         ? (input.metadata as Record<string, unknown>)
         : {};
-    const phone =
-      typeof meta.phone === "string"
-        ? meta.phone
-        : typeof meta.cta_destination === "string" && meta.cta_destination.startsWith("tel:")
-          ? meta.cta_destination.slice(4)
-          : null;
+    // The CTA destination is Storm's number. It cannot identify the caller.
+    const phone = typeof meta.phone === "string" ? meta.phone : null;
     const person = phone ? await resolvePersonByPhone(companyId, phone) : { customerId: null, leadId: null };
     const method =
       input.eventType === "TEL_CLICK"
@@ -77,32 +74,10 @@ export async function getMarketingReport(
   companyId: string,
   params: { from: Date; to: Date }
 ) {
-  const events = await prisma.marketingEvent.findMany({
-    where: {
-      companyId,
-      occurredAt: { gte: params.from, lte: params.to },
-    },
-    select: { eventType: true, pagePath: true, occurredAt: true },
-  });
-
-  const byType = new Map<string, number>();
-  const byPage = new Map<string, number>();
-
-  for (const e of events) {
-    byType.set(e.eventType, (byType.get(e.eventType) ?? 0) + 1);
-    if (e.pagePath) {
-      byPage.set(e.pagePath, (byPage.get(e.pagePath) ?? 0) + 1);
-    }
-  }
-
-  const topPages = [...byPage.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 10)
-    .map(([pagePath, count]) => ({ pagePath, count }));
-
+  const report = await getWebsiteAnalyticsReport(companyId, params);
   return {
-    total: events.length,
-    byType: [...byType.entries()].map(([eventType, count]) => ({ eventType, count })),
-    topPages,
+    total: report.totalEvents,
+    byType: report.byType,
+    topPages: report.topPages.map(({ label, count }) => ({ pagePath: label, count })),
   };
 }

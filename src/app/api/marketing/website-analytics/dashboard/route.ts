@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { subDays } from "date-fns";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { getWebsiteAnalyticsReport } from "@/lib/marketing/website-analytics";
 
@@ -9,7 +8,8 @@ export async function GET(request: NextRequest) {
     const requestedDays = Number(request.nextUrl.searchParams.get("days") ?? 30);
     const days = Number.isFinite(requestedDays) ? Math.min(90, Math.max(7, Math.floor(requestedDays))) : 30;
     const to = new Date();
-    const from = subDays(to, days - 1);
+    const from = new Date(to);
+    from.setUTCDate(from.getUTCDate() - days + 1);
     from.setUTCHours(0, 0, 0, 0);
 
     const report = await getWebsiteAnalyticsReport(user.companyId, { from, to });

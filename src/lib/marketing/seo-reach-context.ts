@@ -68,9 +68,9 @@ export async function buildSeoReachContext(companyId: string): Promise<SeoReachC
   try {
     const to = new Date();
     const from = new Date();
-    from.setDate(to.getDate() - (ANALYTICS_DAYS - 1));
-    from.setHours(0, 0, 0, 0);
-    to.setHours(23, 59, 59, 999);
+    from.setUTCDate(to.getUTCDate() - (ANALYTICS_DAYS - 1));
+    from.setUTCHours(0, 0, 0, 0);
+    to.setUTCHours(23, 59, 59, 999);
 
     const report = await getWebsiteAnalyticsReport(companyId, { from, to });
     websiteAnalytics = {

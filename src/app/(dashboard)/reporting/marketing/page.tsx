@@ -14,7 +14,8 @@ export default async function MarketingReportingPage({
 
   const to = new Date();
   const from = new Date();
-  from.setDate(from.getDate() - days);
+  from.setUTCDate(from.getUTCDate() - days + 1);
+  from.setUTCHours(0, 0, 0, 0);
 
   const report = await getMarketingReport(user.companyId, { from, to });
 
@@ -42,7 +43,7 @@ export default async function MarketingReportingPage({
           <p className="mt-4 text-xs text-muted-foreground">Total: {report.total}</p>
         </div>
         <div className="rounded-lg border border-border bg-white p-6">
-          <h2 className="font-medium mb-4">Top pages</h2>
+          <h2 className="font-medium mb-4">Top pages by views</h2>
           {report.topPages.length === 0 ? (
             <p className="text-sm text-muted-foreground">No page data yet.</p>
           ) : (

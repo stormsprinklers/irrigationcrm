@@ -7,6 +7,13 @@ import {
   parseAttributionFromMetadata,
 } from "./normalize";
 
+test("recognizes AI and profile referrals without overriding paid clicks", () => {
+  assert.equal(normalizeAttribution({ source: "chatgpt.com", sourceBucket: "referral" }).displayLabel, "ChatGPT");
+  assert.equal(normalizeAttribution({ sourceBucket: "google_organic", referrer: "https://gemini.google.com/" }).displayLabel, "Gemini");
+  assert.equal(normalizeAttribution({ source: "gbp" }).channel, "gbp");
+  assert.equal(normalizeAttribution({ sourceBucket: "chatgpt", gclid: "ad" }).channel, "google_ads");
+});
+
 test("parses website tracking fields from nested form metadata", () => {
   const parsed = parseAttributionFromMetadata({
     attribution: {

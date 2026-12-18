@@ -1,3 +1,4 @@
+import { websiteSource } from "./website-source";
 import type { AttributionFirstTouchMethod, Prisma } from "@prisma/client";
 
 /** Normalized marketing channel taxonomy used for first-touch + reporting. */
@@ -30,6 +31,7 @@ export type AttributionInput = {
   term?: string | null;
   content?: string | null;
   sourceBucket?: string | null;
+  referrer?: string | null;
   trackingSource?: string | null;
   gclid?: string | null;
   gbraid?: string | null;
@@ -95,7 +97,7 @@ export function normalizeAttribution(input: AttributionInput): NormalizedAttribu
   const userAgent = clean(input.userAgent);
   const fbclid = clean(input.fbclid);
   const msclkid = clean(input.msclkid);
-  const bucket = lower(input.sourceBucket);
+  const bucket = websiteSource(input.sourceBucket, source, input.referrer, medium);
   const method = lower(input.attributionMethod);
   const tracking = lower(trackingSource);
   const leadSource = lower(input.leadSource ?? input.formSource);
@@ -149,6 +151,10 @@ export function normalizeAttribution(input: AttributionInput): NormalizedAttribu
     tracking.includes("instagram")
   ) {
     channel = "meta";
+  } else if (bucket === "gbp") {
+    channel = "gbp";
+  } else if (bucket === "chatgpt" || bucket === "gemini") {
+    channel = "referral";
   } else if (bucket === "google_organic" || (lower(medium) === "organic" && lower(source).includes("google"))) {
     channel = "organic";
   } else if (leadSource === "referral" || bucket === "referral" || lower(medium) === "referral") {
@@ -160,7 +166,7 @@ export function normalizeAttribution(input: AttributionInput): NormalizedAttribu
     leadSource.includes("google business")
   ) {
     channel = "gbp";
-  } else if (msclkid || lower(medium).includes("cpc") || lower(medium).includes("ppc") || lower(medium) === "paid") {
+  } else if (bucket === "other_paid" || msclkid || lower(medium).includes("cpc") || lower(medium).includes("ppc") || lower(medium) === "paid") {
     channel = "other_paid";
   } else if (bucket === "direct" || (!source && !medium && !trackingSource && !gclid && !gbraid && !wbraid && !fbclid && !fbc)) {
     channel = bucket === "direct" || (!source && !trackingSource) ? "direct" : "unknown";
@@ -179,6 +185,8 @@ export function normalizeAttribution(input: AttributionInput): NormalizedAttribu
 
   const displayLabel =
     trackingSource ||
+    (channel === "referral" && bucket === "chatgpt" ? "ChatGPT" : null) ||
+    (channel === "referral" && bucket === "gemini" ? "Gemini" : null) ||
     campaign ||
     (channel === "google_lsa"
       ? "Google LSA"
@@ -325,6 +333,7 @@ export function parseAttributionFromMetadata(metadata: unknown): AttributionInpu
     campaign: str("campaign") ?? str("utm_campaign"),
     term: str("term") ?? str("utm_term"),
     content: str("content") ?? str("utm_content"),
+    ...(str("referrer") ? { referrer: str("referrer") } : {}),
     sourceBucket: str("sourceBucket") ?? str("source_bucket"),
     gclid: str("gclid"),
     gbraid: str("gbraid"),
