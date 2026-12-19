@@ -86,7 +86,8 @@ function Preview({ file }: { file: Attachment }) {
   );
 }
 
-export function AttachmentViewer({ file, index, files, onSelect, onClose }: {
+export function AttachmentViewer({ file, index, files, onSelect, onClose, downloadName }: {
+  downloadName?: string;
   file: Attachment;
   index: number;
   files: Attachment[];
@@ -145,7 +146,7 @@ export function AttachmentViewer({ file, index, files, onSelect, onClose }: {
           )}
         </div>
         <a className="mt-2 inline-flex min-h-10 items-center gap-2 self-center rounded-md px-3 text-sm hover:bg-white/10"
-          href={attachmentUrl(file)} download={file.fileName}>
+          href={attachmentUrl(file)} download={downloadName ?? file.fileName}>
           <Download className="size-4" /> Download
         </a>
       </div>

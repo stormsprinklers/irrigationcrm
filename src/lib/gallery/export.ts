@@ -1,4 +1,4 @@
-import { archiveName, type GalleryFile } from "./data";
+import { archiveNames, type GalleryFile } from "./data";
 
 type PickerWindow = Window & {
   showSaveFilePicker?: (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
@@ -27,6 +27,7 @@ export async function exportGallery(files: GalleryFile[], start: number, signal:
   progress: (completed: number) => void) {
   const name = "Radar-gallery-" + String(start + 1).padStart(5, "0") + ".zip";
   const handle = await (window as PickerWindow).showSaveFilePicker?.({ suggestedName: name });
+  const names = archiveNames(files);
   const { ZipWriter, BlobWriter, BlobReader } = await import("@zip.js/zip.js");
   signal.throwIfAborted();
   const disk = await handle?.createWritable();
@@ -41,7 +42,7 @@ export async function exportGallery(files: GalleryFile[], start: number, signal:
       const blobs = await Promise.all(batch.map(file => readOriginal(file, signal)));
       for (const blob of blobs) {
         signal.throwIfAborted();
-        await zip.add(archiveName(files[next], next), new BlobReader(blob), { signal });
+        await zip.add(names[next], new BlobReader(blob), { signal });
         size += blob.size;
         progress(++next);
       }
