@@ -28,6 +28,7 @@ export const primaryNav: NavItem[] = [
 
 /** Secondary tools nested under the top-nav "Other" dropdown. */
 export const otherNav: NavItem[] = [
+  { label: "Gallery", href: "/gallery" },
   { label: "Maintenance Plans", href: "/maintenance-plans" },
   { label: "Price Book", href: "/price-book" },
   { label: "Hiring", href: "/hiring" },

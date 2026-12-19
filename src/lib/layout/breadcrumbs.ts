@@ -184,6 +184,7 @@ const BREADCRUMB_ROOT: Record<string, BreadcrumbNode> = kids({
     Inventory: node("/vehicles"),
     "Add vehicle or equipment": node("/vehicles/new"),
   })),
+  Gallery: node("/gallery"),
   Timesheets: node("/timesheets"),
   Campaigns: node("/campaigns", kids({
     New: node("/campaigns/new"),
