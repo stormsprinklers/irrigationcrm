@@ -99,7 +99,8 @@ export function serializePortalVisit(visit: {
     status: visit.status,
     startAt: visit.startAt?.toISOString() ?? null,
     endAt: visit.endAt?.toISOString() ?? null,
-    workSummary: visit.customerWorkSummary?.trim() || visit.workSummary?.trim() || null,
+    workSummary: visit.customerWorkSummary?.trim() ||
+      (visit.id.startsWith("hcp_") ? null : visit.workSummary?.trim()) || null,
     technician: visit.assignedUser
       ? {
           name: visit.assignedUser.name,
@@ -115,7 +116,7 @@ export function serializePortalVisit(visit: {
       unitPrice: typeof item.unitPrice === "number" ? item.unitPrice : toNumber(item.unitPrice as never),
       total: typeof item.total === "number" ? item.total : toNumber(item.total as never),
     })),
-    attachments: (visit.attachments ?? []).map((a) => ({
+    attachments: (visit.attachments ?? []).filter(a => !a.id.startsWith("hcp_private_")).map((a) => ({
       id: a.id,
       fileName: a.fileName,
       mimeType: a.mimeType,

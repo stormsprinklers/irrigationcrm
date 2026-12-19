@@ -15,7 +15,10 @@ export async function GET(request: NextRequest) {
     const pathname = request.nextUrl.searchParams.get("pathname");
 
     if (!pathname) return badRequestResponse("pathname is required");
-    if (!canAccessBlobPath(user.companyId, pathname)) return forbiddenResponse();
+    // Imported history is staff-only. Keep it outside the shared media and portal allowlists.
+    const historical = user.companyId === "seed-company" &&
+      /^hcp-history\/seed-company\/[a-f0-9]{64}\/[a-f0-9]{64}$/.test(pathname);
+    if (!historical && !canAccessBlobPath(user.companyId, pathname)) return forbiddenResponse();
 
     const token = getBlobToken();
     if (!token) {
@@ -33,7 +36,9 @@ export async function GET(request: NextRequest) {
 
     return new NextResponse(result.stream, {
       headers: {
-        "Content-Type": result.blob.contentType,
+        "Content-Type": historical && !/^image\/(png|jpeg|gif|webp|avif)$/.test(result.blob.contentType)
+          ? "application/octet-stream" : result.blob.contentType,
+        ...(historical ? { "Content-Security-Policy": "default-src 'none'; sandbox" } : {}),
         "Cache-Control": "private, max-age=3600",
         "X-Content-Type-Options": "nosniff",
       },

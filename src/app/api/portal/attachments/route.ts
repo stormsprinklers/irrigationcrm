@@ -19,7 +19,7 @@ export async function GET() {
   });
 
   return NextResponse.json({
-    attachments: attachments.map((a) => ({
+    attachments: attachments.filter(a => !a.id.startsWith("hcp_private_")).map((a) => ({
       id: a.id,
       fileName: a.fileName,
       mimeType: a.mimeType,
