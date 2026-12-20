@@ -1,3 +1,5 @@
+import { routeOrder } from "./route-order";
+import { propose } from "./reviews";
 import { VisitStatus } from "@prisma/client";
 import { addDays, startOfDay } from "date-fns";
 import { z } from "zod";
@@ -118,13 +120,36 @@ export async function runStormAiTool(
   user: SessionUser,
   name: string,
   args: Record<string, unknown>,
-  ctx?: { conversationId?: string }
+  ctx?: { conversationId?: string; source?: "ChatGPT" }
 ): Promise<StormAiToolResult> {
   try {
     if (!canUseStormAiTool(user.role, name)) {
       return fail("FORBIDDEN", "Your role cannot access that.");
     }
+    if (name.startsWith("propose_")) {
+      return { ok: true, data: await propose(user, name.slice(8), args, ctx?.source ?? "Radar") };
+    }
     switch (name) {
+      case "list_work_options": {
+        const staff = await prisma.user.findMany({ where:{companyId:user.companyId, status:"ACTIVE",systemKind:null,
+          role:{in:["ADMIN","MANAGER","CSR","TECH","INSTALLER"]}}, select:{id:true,name:true,role:true},take:100 });
+        const plans = user.role==="CSR" ? [] : await prisma.maintenancePlanTemplate.findMany({
+          where:{companyId:user.companyId,active:true},select:{id:true,name:true,basePrice:true,allowedBillingFrequencies:true},take:50});
+        return ok({staff,plans});
+      }
+      case "suggest_route": {
+        const ids=args.visitIds;
+        if (!Array.isArray(ids) || ids.length<2 || ids.length>12 || ids.some(id=>typeof id!=="string") || new Set(ids).size!==ids.length)
+          return fail("INVALID","Choose 2 to 12 unique visit IDs");
+        const visits=await prisma.visit.findMany({where:{companyId:user.companyId,id:{in:ids},property:{companyId:user.companyId}},
+          select:{id:true,property:{select:{latitude:true,longitude:true}}}});
+        const stops=ids.map(id=>{
+          const property=visits.find(v=>v.id===id)?.property;
+          if (property?.latitude==null || property.longitude==null) throw Error("All visits need mapped properties");
+          return {id,latitude:property.latitude,longitude:property.longitude};
+        });
+        return ok(routeOrder(stops));
+      }
       case "search_customers": {
         const query = typeof args.query === "string" ? args.query : "";
         const city = typeof args.city === "string" ? args.city : undefined;
@@ -134,9 +159,9 @@ export async function runStormAiTool(
           city,
           zip,
           status: "ACTIVE",
-        }, { take: 20 });
+        }, { take: 50 });
         return ok({
-          customers: rows.slice(0, 20).map((c) => ({
+          customers: rows.slice(0, 50).map((c) => ({
             id: c.id,
             name: c.name,
             phone: c.phone,
@@ -168,6 +193,8 @@ export async function runStormAiTool(
           : null;
         return ok({
           customer: { ...serialized, isContact: summary ? summary.lifetimeValue <= 0 : undefined },
+          properties: await prisma.customerProperty.findMany({where:{companyId:user.companyId,customerId},
+            select:{id:true,name:true,address:true,city:true,zip:true},take:50}),
           summary: summaryOut,
         });
       }
@@ -198,7 +225,7 @@ export async function runStormAiTool(
               assignedUser: { select: { id: true, name: true } },
             },
             orderBy: { startAt: "desc" },
-            take: 40,
+            take: 100,
           }),
           prisma.estimate.findMany({
             where: { companyId: user.companyId, customerId },
@@ -210,7 +237,7 @@ export async function runStormAiTool(
               createdAt: true,
             },
             orderBy: { createdAt: "desc" },
-            take: 40,
+            take: 100,
           }),
           canAccessInvoices(user.role)
             ? prisma.invoice.findMany({
@@ -223,7 +250,7 @@ export async function runStormAiTool(
                   createdAt: true,
                 },
                 orderBy: { createdAt: "desc" },
-                take: 40,
+                take: 100,
               })
             : Promise.resolve([]),
         ]);
@@ -260,7 +287,7 @@ export async function runStormAiTool(
             },
             include: visitInclude,
             orderBy: { startAt: "asc" },
-            take: 80,
+            take: 200,
           });
           return ok({ visits: visits.map(serializeVisit) });
         }
@@ -269,7 +296,7 @@ export async function runStormAiTool(
           ? { serviceAreaIds: [], userIds: [requestedTech], crewIds: [], divisions: [] as ("INSTALL" | "SERVICE" | "HOLIDAY_LIGHTS")[] }
           : undefined;
         const visits = await listVisits(user.companyId, start, end, filters);
-        return ok({ visits: visits.slice(0, 80) });
+        return ok({ visits: visits.slice(0, 200) });
       }
       case "get_availability": {
         const requestedTech =
@@ -304,7 +331,7 @@ export async function runStormAiTool(
         return ok({
           technician: { id: tech.id, name: tech.name },
           workSchedule,
-          slots: slots.slice(0, 40),
+          slots: slots.slice(0, 100),
         });
       }
       case "get_technician": {
@@ -525,7 +552,7 @@ export async function runStormAiTool(
           q: query,
           type,
           activeOnly: true,
-          take: 25,
+          take: 60,
         });
         return ok({
           query,
@@ -729,6 +756,7 @@ export async function runStormAiTool(
         return fail("INVALID", `Unknown tool: ${name}`);
     }
   } catch (err) {
+    if (name.startsWith("propose_")) return fail("INVALID", "Check action details and record IDs.");
     return fail(
       "UNAVAILABLE",
       err instanceof Error ? err.message : "I wasn’t able to retrieve that report."

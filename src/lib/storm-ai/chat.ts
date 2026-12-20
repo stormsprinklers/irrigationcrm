@@ -27,9 +27,9 @@ import {
 } from "./chat-helpers";
 import type { StormAiPageContext } from "./types";
 
-const MAX_TOOL_ROUNDS = 8;
+const MAX_TOOL_ROUNDS = 12;
 /** Include images from at most this many recent user turns (token control). */
-const MAX_IMAGE_HISTORY_TURNS = 2;
+const MAX_IMAGE_HISTORY_TURNS = 4;
 const MAX_OPENAI_RETRIES = 3;
 const TURN_FAILURE_WARNING =
   "The assistant couldn’t finish that reply. Try sending your message again.";
@@ -131,8 +131,8 @@ export async function runStormAiTurn(opts: {
 
   const history = await prisma.stormAiMessage.findMany({
     where: { conversationId: conversation.id, role: { in: ["user", "assistant"] } },
-    orderBy: { createdAt: "asc" },
-    take: 40,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 100,
   });
 
   const apiKey = getOpenAIApiKey();
@@ -158,7 +158,7 @@ export async function runStormAiTurn(opts: {
     };
   }
 
-  const openAiHistory = await buildOpenAiHistory(history);
+  const openAiHistory = await buildOpenAiHistory(history.reverse());
   const policyCheck = await formatPolicyCheckForTurn(opts.user.companyId, content);
 
   let activeAssistBlock = "";
@@ -366,7 +366,7 @@ export async function runStormAiTurn(opts: {
           const result = await runStormAiTool(opts.user, call.function.name, parsed, {
             conversationId: conversation.id,
           });
-          const payload = sanitizeToolPayload(result, 8000);
+          const payload = sanitizeToolPayload(result, 24000);
           const toolOk =
             result &&
             typeof result === "object" &&
@@ -538,9 +538,9 @@ async function buildOpenAiHistory(
 export async function listMessages(conversationId: string) {
   const rows = await prisma.stormAiMessage.findMany({
     where: { conversationId, role: { in: ["user", "assistant"] } },
-    orderBy: { createdAt: "asc" },
+    orderBy: [{createdAt:"desc"},{id:"desc"}], take: 250,
   });
-  return rows.map((m) => ({
+  return rows.reverse().map((m) => ({
     id: m.id,
     role: m.role,
     content: m.content,

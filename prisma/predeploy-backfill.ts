@@ -1235,6 +1235,18 @@ async function main() {
   // This must stay first: generated Prisma model queries include affiliate
   // fields even when the feature itself is not being used.
   await ensureAffiliateSchema();
+  await prisma.$executeRaw`CREATE TABLE IF NOT EXISTS "StormAiReview" (
+    "id" TEXT PRIMARY KEY, "companyId" TEXT NOT NULL, "userId" TEXT NOT NULL,
+    "role" TEXT NOT NULL, "source" TEXT NOT NULL, "operation" TEXT NOT NULL,
+    "payload" JSONB NOT NULL, "snapshot" JSONB NOT NULL, "state" TEXT NOT NULL DEFAULT 'pending',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "decidedAt" TIMESTAMP(3)
+  )`;
+  await prisma.$executeRaw`CREATE INDEX IF NOT EXISTS "StormAiReview_companyId_userId_state_createdAt_idx"
+    ON "StormAiReview" ("companyId","userId","state","createdAt")`;
+  await prisma.$executeRaw`CREATE TABLE IF NOT EXISTS "StormAiMemory" (
+    "companyId" TEXT NOT NULL, "userId" TEXT NOT NULL, "role" TEXT NOT NULL, "text" TEXT NOT NULL,
+    PRIMARY KEY ("companyId","userId","role")
+  )`;
   await ensureCompetitorAnalysisSchema();
   await ensureBulbPrepSchema();
   await ensureEstimateSenderAttribution();

@@ -737,9 +737,10 @@ export function StormAiChat() {
                 <Sparkles className="h-4 w-4" />
               </span>
               {aiName}
+              <a className="text-xs font-normal underline" href="/storm-ai/review" target="_blank" rel="noopener noreferrer">Reviews &amp; memory</a>
             </span>
           }
-          subtitle="Ask about customers, attach a part photo, or use mic / video for live help"
+          subtitle="Ask about Radar, attach a photo or use voice"
           actions={
             <div className="flex items-center gap-2">
               <Button
@@ -823,7 +824,7 @@ export function StormAiChat() {
                 <p className="text-muted-foreground">
                     Ask about customers, attach a part photo, or use mic / video for live help.
                     Video shows full FPS locally; a still is sent to the AI when you ask
-                    about what you are showing (and saved to the job when linked).
+                    about what you are showing (saved in chat only).
                 </p>
               ) : (
                 messages.map((m) => (

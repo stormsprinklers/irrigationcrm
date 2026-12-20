@@ -1,3 +1,4 @@
+import { stormAiEnabled } from "@/lib/storm-ai/server-access";
 import { NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { serializeAttachments } from "@/lib/storm-ai/attachments";
@@ -9,13 +10,14 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(_request: Request, { params }: Params) {
   try {
     const user = await requireSessionUser();
+    if (!(await stormAiEnabled(user))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     const { id } = await params;
     const conversation = await prisma.stormAiConversation.findFirst({
       where: { id, userId: user.id, companyId: user.companyId },
       include: {
         messages: {
           where: { role: { in: ["user", "assistant"] } },
-          orderBy: { createdAt: "asc" },
+          orderBy: [{createdAt:"desc"},{id:"desc"}], take: 250,
         },
       },
     });
@@ -26,7 +28,7 @@ export async function GET(_request: Request, { params }: Params) {
         title: conversation.title,
         createdAt: conversation.createdAt,
         updatedAt: conversation.updatedAt,
-        messages: conversation.messages.map((m) => ({
+        messages: conversation.messages.reverse().map((m) => ({
           id: m.id,
           role: m.role,
           content: m.content,

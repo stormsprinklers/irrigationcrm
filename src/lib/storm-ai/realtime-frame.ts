@@ -1,6 +1,5 @@
 import type { SessionUser } from "@/lib/api-auth";
 import { uploadPrivateBlob } from "@/lib/blob/storage";
-import { blobProxyUrl } from "@/lib/blob/urls";
 import { prisma } from "@/lib/prisma";
 import type { StormAiStoredAttachment } from "./attachments";
 
@@ -19,31 +18,6 @@ function parseDataUrl(dataUrl: string): { mimeType: string; buffer: Buffer } | n
   } catch {
     return null;
   }
-}
-
-/** Prefer explicit visitId; otherwise the tech's active field job. */
-export async function resolveVisitIdForStormAiFrame(
-  user: SessionUser,
-  visitId?: string | null
-): Promise<string | null> {
-  if (visitId) {
-    const visit = await prisma.visit.findFirst({
-      where: { id: visitId, companyId: user.companyId },
-      select: { id: true },
-    });
-    return visit?.id ?? null;
-  }
-
-  const active = await prisma.visit.findFirst({
-    where: {
-      companyId: user.companyId,
-      assignedUserId: user.id,
-      status: { in: ["IN_PROGRESS", "EN_ROUTE", "PAUSED"] },
-    },
-    orderBy: [{ startAt: "desc" }],
-    select: { id: true },
-  });
-  return active?.id ?? null;
 }
 
 export async function storeStormAiRealtimeFrame(opts: {
@@ -80,41 +54,7 @@ export async function storeStormAiRealtimeFrame(opts: {
     "_"
   );
 
-  const resolvedVisitId = await resolveVisitIdForStormAiFrame(opts.user, opts.visitId);
-
-  let visitAttachment: {
-    id: string;
-    visitId: string;
-    fileName: string;
-    mimeType: string;
-    url: string;
-  } | null = null;
-
-  if (resolvedVisitId) {
-    const visitBlob = await uploadPrivateBlob(
-      `visits/${opts.user.companyId}/${resolvedVisitId}/${Date.now()}-${fileName}`,
-      parsed.buffer,
-      { contentType: parsed.mimeType }
-    );
-    const row = await prisma.visitAttachment.create({
-      data: {
-        visitId: resolvedVisitId,
-        uploadedById: opts.user.id,
-        blobUrl: visitBlob.url,
-        fileName,
-        mimeType: parsed.mimeType,
-      },
-      select: { id: true, visitId: true, fileName: true, mimeType: true, blobUrl: true },
-    });
-    visitAttachment = {
-      id: row.id,
-      visitId: row.visitId,
-      fileName: row.fileName,
-      mimeType: row.mimeType,
-      url: blobProxyUrl(row.blobUrl) ?? row.blobUrl,
-    };
-  }
-
+  // A camera question never authorizes a write to a customer job.
   const chatBlob = await uploadPrivateBlob(
     `storm-ai/${opts.user.companyId}/${opts.conversationId}/${Date.now()}-${fileName}`,
     parsed.buffer,
@@ -138,17 +78,15 @@ export async function storeStormAiRealtimeFrame(opts: {
       conversationId: opts.conversationId,
       userId: opts.user.id,
       role: "user",
-      content: resolvedVisitId
-        ? `[Camera frame captured for AI — also saved to job ${resolvedVisitId}]`
-        : "[Camera frame captured for AI — no active job to attach to]",
+      content: "[Camera frame saved in this chat only]",
       attachmentsJson: [stored] as never,
     },
   });
 
   return {
     ok: true as const,
-    visitId: resolvedVisitId,
-    visitAttachment,
-    savedToJob: Boolean(visitAttachment),
+    visitId: null,
+    visitAttachment: null,
+    savedToJob: false,
   };
 }

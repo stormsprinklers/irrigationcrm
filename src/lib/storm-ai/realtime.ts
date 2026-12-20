@@ -59,7 +59,7 @@ export async function buildStormAiRealtimeInstructions(opts: {
     ? `
 The technician has video mode on. A still camera frame is sent only when they ask a question or talk about what they are showing — not continuously.
 When a frame arrives with their question, look at it carefully before answering. For part ID, describe what you see then call search_parts_info. The tool compares the frame to library photos and only confirms when a catalog image matches — wait for visualMatch.confirmed before naming a part.
-Frames are also saved to the active job when possible—you do not need a tool to save them.
+Frames are saved only in this conversation.
 When sharing a manual from get_parts_info, tell the tech the photos are already shown in the chat panel — do not invent a link. Never read visualDescription or the full technical write-up.
 Ground answers in the latest frame plus tool results. Never invent part numbers or manuals.`
     : "";

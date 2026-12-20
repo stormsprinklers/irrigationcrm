@@ -1,3 +1,4 @@
+import { stormAiEnabled } from "@/lib/storm-ai/server-access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { runStormAiTurn } from "@/lib/storm-ai/chat";
@@ -17,6 +18,7 @@ type ImageBody = {
 export async function POST(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
+    if (!(await stormAiEnabled(user))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     const { id } = await params;
     const body = (await request.json().catch(() => ({}))) as {
       content?: string;

@@ -1,3 +1,5 @@
+import { allowedOperation, proposalTools } from "./operations";
+import { hasStormAiAccess } from "./access";
 import { isFieldRole } from "@/lib/employees";
 import { STORM_AI_TOOLS } from "./tools";
 import type { StormAiOpenAiTool } from "./types";
@@ -32,6 +34,7 @@ const TECH_TOOLS = new Set<string>([...FIELD_CORE_TOOLS, ...CUSTOMER_AND_PRICE_T
 const INSTALLER_TOOLS = new Set<string>([...FIELD_CORE_TOOLS]);
 
 const CSR_TOOLS = new Set<string>([
+  "suggest_route", "list_work_options",
   "search_customers",
   "get_customer",
   "get_customer_history",
@@ -51,23 +54,21 @@ export function canUseTechAssist(role: string) {
     role === "ADMIN" ||
     role === "MANAGER" ||
     role === "CSR" ||
-    isFieldRole(role)
+    (hasStormAiAccess(role) && isFieldRole(role))
   );
 }
 
 export function canUseStormAiTool(role: string, toolName: string) {
-  if (role === "ADMIN" || role === "MANAGER") return true;
+  if (toolName.startsWith("propose_")) return allowedOperation(role, toolName.slice(8));
+  if (role === "ADMIN" || role === "MANAGER") return STORM_AI_TOOLS.some(t => t.function.name === toolName);
   if (role === "TECH") return TECH_TOOLS.has(toolName);
   if (role === "INSTALLER") return INSTALLER_TOOLS.has(toolName);
   if (role === "CSR") return CSR_TOOLS.has(toolName);
-  if (TECH_ASSIST_TOOL_NAMES.includes(toolName as (typeof TECH_ASSIST_TOOL_NAMES)[number])) {
-    return false;
-  }
-  return true;
+  return false;
 }
 
 export function stormAiToolsForRole(role: string): StormAiOpenAiTool[] {
-  return STORM_AI_TOOLS.filter((tool) => canUseStormAiTool(role, tool.function.name));
+  return [...STORM_AI_TOOLS, ...proposalTools].filter((tool) => canUseStormAiTool(role, tool.function.name));
 }
 
 export function stormAiCapabilityLines(role: string) {
@@ -75,13 +76,13 @@ export function stormAiCapabilityLines(role: string) {
     return "You may use every available tool, including technician field workflows and company policies.";
   }
   if (role === "TECH") {
-    return "You may use technician KPIs (yourself), customers, price book, company policies, and the technician assistant (diagnostic workflows plus parts info: match_tech_issue, get_active_tech_assist, start_tech_assist, continue_tech_assist, search_parts_info, get_parts_info, search_customers, get_customer, get_customer_history, search_price_book, search_company_policies, get_company_policy). You cannot use marketing, revenue, fleet, or company-wide performance tools.";
+    return "You can propose notes for accessible visits. You may use technician KPIs (yourself), customers, price book, company policies, and the technician assistant (diagnostic workflows plus parts info: match_tech_issue, get_active_tech_assist, start_tech_assist, continue_tech_assist, search_parts_info, get_parts_info, search_customers, get_customer, get_customer_history, search_price_book, search_company_policies, get_company_policy). You cannot use marketing, revenue, fleet, or company-wide performance tools.";
   }
   if (role === "INSTALLER") {
-    return "You may only use technician KPIs (yourself), company policies, and the technician assistant (diagnostic workflows plus parts info: match_tech_issue, get_active_tech_assist, start_tech_assist, continue_tech_assist, search_parts_info, get_parts_info, search_company_policies, get_company_policy). You cannot look up customers or the price book.";
+    return "You can propose notes for accessible visits. You may only use technician KPIs (yourself), company policies, and the technician assistant (diagnostic workflows plus parts info: match_tech_issue, get_active_tech_assist, start_tech_assist, continue_tech_assist, search_parts_info, get_parts_info, search_company_policies, get_company_policy). You cannot look up customers or the price book.";
   }
   if (role === "CSR") {
-    return "You may use customers, schedule, invoices, inbound call coaching (analyze_inbound_calls), price book, company policies, and the technician assistant (including parts info). You cannot use marketing, revenue, fleet, or company performance tools.";
+    return "You can request reviews using the provided proposal tools. You may use customers, schedule, invoices, inbound call coaching (analyze_inbound_calls), price book, company policies, and the technician assistant (including parts info). You cannot use marketing, revenue, fleet, or company performance tools.";
   }
-  return "Use only the tools provided. Technician assistant workflows are not available for your role.";
+  return "Access denied.";
 }

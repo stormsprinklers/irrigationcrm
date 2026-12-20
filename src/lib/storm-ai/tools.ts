@@ -14,6 +14,8 @@ const dateRangeProps = {
 };
 
 export const STORM_AI_TOOLS: StormAiOpenAiTool[] = [
+  { type:"function", function:{ name:"list_work_options", description:"Look up active staff and available plan templates for proposals.", parameters:{type:"object",properties:{}} } },
+  { type:"function", function:{ name:"suggest_route", description:"Suggest a shortest straight-line route for 2-12 mapped visits. First ID stays first. Does not change the schedule.", parameters:{type:"object",properties:{visitIds:{type:"array",items:{type:"string"},minItems:2,maxItems:12}},required:["visitIds"]} } },
   {
     type: "function",
     function: {

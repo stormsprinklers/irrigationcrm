@@ -1384,6 +1384,29 @@ model UserAccountLink {
   @@index([linkedUserId])
 }
 
+model StormAiReview {
+  id String @id @default(cuid())
+  companyId String
+  userId String
+  role String
+  source String
+  operation String
+  payload Json
+  snapshot Json
+  state String @default("pending")
+  createdAt DateTime @default(now())
+  decidedAt DateTime?
+  @@index([companyId, userId, state, createdAt])
+}
+
+model StormAiMemory {
+  companyId String
+  userId String
+  role String
+  text String @db.Text
+  @@id([companyId, userId, role])
+}
+
 model StormAiConversation {
   id        String   @id @default(cuid())
   companyId String

@@ -1,3 +1,4 @@
+import { stormAiEnabled } from "@/lib/storm-ai/server-access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { storeStormAiRealtimeFrame } from "@/lib/storm-ai/realtime-frame";
@@ -7,6 +8,7 @@ export const maxDuration = 30;
 export async function POST(request: NextRequest) {
   try {
     const user = await requireSessionUser();
+    if (!(await stormAiEnabled(user))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     const body = (await request.json().catch(() => ({}))) as {
       conversationId?: string;
       visitId?: string;

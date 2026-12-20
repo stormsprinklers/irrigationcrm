@@ -1,4 +1,5 @@
 "use client";
+import { hasStormAiAccess } from "@/lib/storm-ai/access";
 import { companyAIName } from "@/lib/company/industry";
 
 import Link from "next/link";
@@ -245,7 +246,7 @@ export function TopNav() {
               <Phone className="h-5 w-5" />
             </Button>
           )}
-          <Button variant="ghost" size="icon" asChild>
+          {hasStormAiAccess(role) && (<Button variant="ghost" size="icon" asChild>
             <Link
               href="/storm-ai"
               aria-label={companyAIName(brand.companyName)}
@@ -258,7 +259,7 @@ export function TopNav() {
             >
               <Sparkles className="h-5 w-5" />
             </Link>
-          </Button>
+          </Button>)}
           {canViewSettingsNav(role) ? (
             <Button variant="ghost" size="icon" asChild>
               <Link
