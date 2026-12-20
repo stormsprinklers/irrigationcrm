@@ -42,6 +42,7 @@ type WebsiteAnalyticsReport = {
   topUtmSources: RankedRow[];
   topUtmCampaigns: RankedRow[];
   topSourceBuckets: RankedRow[];
+  agentBookings?: { source:string; prepared:number; bookings:number; conversion:number|null; matched:number; paidCents:number }[];
   assistants: { source: string; visits: number; careers: number; serviceVisits: number; actions: number; bookings: number }[];
   aiLandingPages: RankedRow[];
   from: string;
@@ -295,6 +296,24 @@ export function WebsiteAnalyticsPanel() {
             Excluded from actions because no active page visit could be matched: {formatCount(report.unmatchedClicks.phone)} phone and {formatCount(report.unmatchedClicks.sms)} SMS requests.
             These may include automated traffic or visitors with tracking blocked.
           </p>
+          {!!report.agentBookings?.length && (
+            <MarketingSectionCard title="Assistant booking links" description="Assistant names are self-reported. Conversion measures links prepared in this period that resulted in confirmed bookings during the same period.">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead><tr>{["Assistant","Links prepared","Bookings","Conversion","Matched visits","Paid invoices"].map(h=>
+                    <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
+                  <tbody>{report.agentBookings.map(r=><tr key={r.source} className="border-t">
+                    <th scope="row" className="px-3 py-2 text-left capitalize">{r.source}</th>
+                    <td className="px-3 py-2">{r.prepared}</td><td className="px-3 py-2">{r.bookings}</td>
+                    <td className="px-3 py-2">{r.conversion===null?"—":r.conversion.toFixed(1)+"%"}</td>
+                    <td className="px-3 py-2">{r.matched} / {r.bookings}</td>
+                    <td className="px-3 py-2">{r.matched ? (r.paidCents/100).toLocaleString("en-US",{style:"currency",currency:"USD"}) : "—"}</td>
+                  </tr>)}</tbody>
+                </table>
+              </div>
+              <p className="text-xs text-muted-foreground">Bookings count unique visits confirmed in this period. Revenue includes fully paid invoices linked to those jobs in Radar. </p>
+            </MarketingSectionCard>
+          )}
           <MarketingSectionCard title="AI referrals" description="Visits identified by referral or campaign data. Mentions without a click and visits without a recognizable source are not measurable here.">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

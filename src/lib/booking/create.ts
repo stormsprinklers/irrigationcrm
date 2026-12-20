@@ -69,7 +69,8 @@ function sameInstant(a: string | Date, b: string | Date) {
 
 async function loadBookingOffer(companyId: string): Promise<BookingOffer | null> {
   const company = await loadOnlineBookingCompany(companyId);
-  if (!company) return null;
+  // Storm uses ZIP-based routing and appointment SMS consent via /website/storm only.
+  if (!company || (companyId === "seed-company" && company.name === "Storm Sprinklers")) return null;
 
   const staff = await listBookableStaff(companyId);
   const virtual = Boolean(company.onlineBookingVirtualOnly);

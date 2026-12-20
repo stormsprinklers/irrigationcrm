@@ -1,3 +1,4 @@
+import { receiveBookingText } from "@/lib/booking/storm-text";
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { MessageDirection, Scope } from "@prisma/client";
@@ -168,6 +169,10 @@ export async function POST(request: NextRequest) {
     }
     const company = inboundLine.company;
 
+    if(!params.OptOutType && /^BOOK [A-F0-9]{10}$/i.test(body.trim())){
+      const reply=await receiveBookingText(company.id,from,to,body,messageSid);
+      if(reply!==null)return reply ? twilioSmsReply(reply) : new NextResponse("<Response/>",{headers:{"Content-Type":"text/xml"}});
+    }
     const normalizedFrom = normalizePhone(from);
     const companyName = company.name?.trim() || "Company";
     const customer = await findCustomerByPhone(company.id, normalizedFrom);

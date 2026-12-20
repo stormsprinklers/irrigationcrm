@@ -1,3 +1,4 @@
+import { agentBookingReport } from "./agent-bookings";
 import type { Prisma } from "@prisma/client";
 import { parseAttributionFromMetadata } from "../attribution/normalize";
 import { websiteSource } from "../attribution/website-source";
@@ -99,6 +100,7 @@ export async function getWebsiteAnalyticsReport(
       occurredAt: { gte: new Date(params.from.getTime() - VISIT_GAP_MS), lte: params.to },
     },
     select: {
+      externalId: true,
       eventType: true,
       pagePath: true,
       metadata: true,
@@ -111,7 +113,8 @@ export async function getWebsiteAnalyticsReport(
   const rows = attributeVisits(events).filter(row => row.occurredAt! >= params.from);
   const byType = new Map<string, number>();
   for (const row of rows) byType.set(row.eventType, (byType.get(row.eventType) ?? 0) + 1);
-  return { ...summarizeRows(rows), byType: Array.from(byType, ([eventType, count]) => ({ eventType, count })), daily: dailyRows(rows, params) };
+  const agentBookings = await agentBookingReport(companyId, events.filter(e=>e.occurredAt >= params.from));
+  return { ...summarizeRows(rows), agentBookings, byType: Array.from(byType, ([eventType, count]) => ({ eventType, count })), daily: dailyRows(rows, params) };
 }
 
 export function summarizeWebsiteTimeline(events: EventRow[], params: { from: Date; to: Date }) {

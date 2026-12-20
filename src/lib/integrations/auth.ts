@@ -18,7 +18,7 @@ export type IntegrationContext = {
 export async function authenticateIntegration(
   request: Request,
   expectedType?: IntegrationType,
-  traffic?: "crawler"
+  traffic?: "crawler" | "booking-availability" | "booking-submit"
 ): Promise<IntegrationContext | NextResponse> {
   const rawKey = extractIntegrationKey(request);
   if (!rawKey) {
@@ -42,7 +42,7 @@ export async function authenticateIntegration(
   try {
     // Bot traffic must never consume the quota for bookings or lead requests.
     const rateLimit = await checkIntegrationRateLimit(
-      traffic === "crawler" ? credential.id + ":crawler" : credential.id
+      traffic ? credential.id + ":" + traffic : credential.id
     );
     if (!rateLimit.allowed) {
       return NextResponse.json(
