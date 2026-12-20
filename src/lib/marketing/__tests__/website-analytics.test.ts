@@ -73,3 +73,18 @@ test("dwell time uses the latest snapshot from each page visit", () => {
   assert.equal(result.homepage.dwellSamples, 2);
   assert.equal(result.homepage.avgDwellSeconds, 31);
 });
+
+test("attributes a later booking to the tagged entry even with missing first hit and a second campaign", () => {
+  const e = event("visitor", "2026-09-01");
+  const a = {visit_id:"one", landing_page:"/orem", source_bucket:"google_ads"};
+  const b = {visit_id:"two", landing_page:"/provo", source_bucket:"gbp"};
+  const report = summarizeWebsiteEvents([
+    {...e, pagePath:"/pricing", metadata:a},
+    {...e, pagePath:"/contact", metadata:b},
+    {...e, pagePath:"/confirm", metadata:a, eventType:"BOOKING_COMPLETED"},
+    {...e, metadata:{attribution:{visitId:"one",landingPage:"/orem"}}, eventType:"FORM_SUBMIT"}
+  ]);
+  assert.equal(report.totalSessions, 2);
+  assert.equal(report.landingPagePerformance.find(r => r.path === "/orem")?.bookings, 1);
+  assert.equal(report.landingPagePerformance.find(r => r.path === "/orem")?.forms, 1);
+});

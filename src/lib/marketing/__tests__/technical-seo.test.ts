@@ -31,3 +31,11 @@ test("replay excludes accepted URLs and retries changes or confirmed deletions",
   assert.deepEqual(changedUrls(before, after), ["b", "c", "added"]);
   assert.deepEqual(changedUrls(after, after), []);
 });
+
+test("rejects counties entered as a single city in service schema", () => {
+  const service = (areaServed: unknown) => page + '<script type="application/ld+json">' +
+    JSON.stringify({"@type":"Service",provider:{"@id":root+"/#organization"},areaServed}) + '</script>';
+  assert.throws(() => pageCheck(service({"@type":"City",name:"Utah and Salt Lake Counties, Utah"}), url), /counties/);
+  pageCheck(service({"@type":"City",name:"Orem"}),url);
+  pageCheck(service(["Utah County","Salt Lake County"].map(name=>({"@type":"AdministrativeArea",name}))),url);
+});

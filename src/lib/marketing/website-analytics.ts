@@ -60,17 +60,22 @@ function attributeVisits(events: EventRow[]): VisitEvent[] {
       }
       clicks.set(key, { at: time, redirect });
     }
-    let visit = id ? visits.get(id) : undefined;
+    const nested = metadata && typeof metadata === "object" && !Array.isArray(metadata) ? metadata.attribution : null;
+    const tag = metaString(metadata, "visit_id") ?? metaString(nested ?? null, "visitId");
+    const key = tag ? JSON.stringify([id, tag]) : id;
+    const landing = tag ? (metaString(metadata, "landing_page") ?? metaString(nested ?? null, "landingPage"))?.split(/[?#]/)[0] : null;
+    let visit = key ? visits.get(key) : undefined;
     if (visit && time - visit.last >= VISIT_GAP_MS) visit = undefined;
     const startsVisit = eventType === "PAGE_VIEW" && !visit && !!id && !id.startsWith("anon-");
     const pageSource = metaString(metadata, "page_source");
-    if (startsVisit && id) {
-      visit = { last: time, source: pageSource ?? eventSource(metadata), path: event.pagePath ?? "/" };
-      visits.set(id, visit);
+    if (startsVisit && id && key) {
+      visit = { last: time, source: pageSource ?? eventSource(metadata), path: landing || event.pagePath || "/" };
+      visits.set(key, visit);
+      visits.set(id, visit); // Untagged server redirects follow the most recent page view.
     }
     if (visit) visit.last = time;
     result.push({
-      ...event, startsVisit, visitSource: visit?.source ?? eventSource(metadata), visitPath: visit?.path,
+      ...event, startsVisit, visitSource: visit?.source ?? eventSource(metadata), visitPath: visit?.path ?? landing ?? undefined,
       campaignSource: metaString(metadata, pageSource ? "page_utm_source" : "utm_source"),
       campaign: metaString(metadata, pageSource ? "page_utm_campaign" : "utm_campaign"),
     });
@@ -137,6 +142,7 @@ function summarizeRows(events: VisitEvent[]) {
   }));
   const aiPages = new Map<string, number>();
   const pageViews = new Map<string, number>();
+  const performance = new Map<string, { path: string; visits: number; calls: number; texts: number; forms: number; bookings: number }>();
   const landingPages = new Map<string, number>();
   const utmSources = new Map<string, number>();
   const utmCampaigns = new Map<string, number>();
@@ -178,15 +184,26 @@ function summarizeRows(events: VisitEvent[]) {
       continue;
     }
     const path = event.pagePath ?? "/";
+    if (event.visitPath && (event.startsVisit || conversionTypes.has(event.eventType))) {
+      const path = event.visitPath;
+      const row = performance.get(path) ?? { path, visits: 0, calls: 0, texts: 0, forms: 0, bookings: 0 };
+      if (event.startsVisit) row.visits++;
+      if (event.eventType === "TEL_CLICK") row.calls++;
+      if (event.eventType === "SMS_CLICK") row.texts++;
+      if (event.eventType === "FORM_SUBMIT") row.forms++;
+      if (event.eventType === "BOOKING_COMPLETED") row.bookings++;
+      performance.set(path, row);
+    }
     const assistant = assistants.find(row => row.source === event.visitSource);
 
     if (event.eventType === "PAGE_VIEW") {
       pageViews.set(path, (pageViews.get(path) ?? 0) + 1);
       if (event.startsVisit) {
+        const path = event.visitPath ?? event.pagePath ?? "/";
         if (assistant) {
           assistant.visits++;
           if (/^\/careers(\/|$)/.test(path)) assistant.careers++;
-          if (/^\/(sprinkler-|drip-irrigation|commercial-irrigation|stop-and-waste-valve-repair)/.test(path)) assistant.serviceVisits++;
+          if (/^\/(sprinkler-|irrigation-|backflow-|emergency-|services|drip-irrigation|commercial-irrigation|stop-and-waste-valve-repair)/.test(path)) assistant.serviceVisits++;
           aiPages.set(path, (aiPages.get(path) ?? 0) + 1);
         }
         landingPages.set(path, (landingPages.get(path) ?? 0) + 1);
@@ -269,6 +286,7 @@ function summarizeRows(events: VisitEvent[]) {
       total: phoneClicks + smsClicks + formSubmits + bookingCompleted + pricingCompleted,
     },
     topPages: sortEntries(pageViews),
+    landingPagePerformance: [...performance.values()].sort((a,b) => b.visits - a.visits),
     topLandingPages: sortEntries(landingPages),
     topUtmSources: sortEntries(utmSources),
     topUtmCampaigns: sortEntries(utmCampaigns),

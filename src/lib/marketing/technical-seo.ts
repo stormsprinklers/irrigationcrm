@@ -61,6 +61,10 @@ export function pageCheck(html: string, url: string, header = "") {
     throw new Error("Missing service schema");
   }
   if (service && service.provider?.["@id"] !== origin + "/#organization") throw new Error("Incorrect provider");
+  const areas = [service?.areaServed].flat();
+  if (areas.some(area => area?.["@type"] === "City" && /\bcount(?:y|ies)\b/i.test(area.name))) {
+    throw new Error("Service area lists counties as a city");
+  }
   // Ignore Next.js hydration scripts, styling and build-specific asset names.
   $("script,style,noscript,svg,header,footer,nav").remove();
   const main = $("main").length ? $("main") : $("body");

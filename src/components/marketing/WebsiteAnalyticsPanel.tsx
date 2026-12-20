@@ -37,6 +37,7 @@ type WebsiteAnalyticsReport = {
     total: number;
   };
   topPages: RankedRow[];
+  landingPagePerformance?: { path: string; visits: number; calls: number; texts: number; forms: number; bookings: number }[];
   topLandingPages: RankedRow[];
   topUtmSources: RankedRow[];
   topUtmCampaigns: RankedRow[];
@@ -246,6 +247,23 @@ export function WebsiteAnalyticsPanel() {
             />
           </MarketingSectionCard>
 
+          {!!report.landingPagePerformance?.length && (
+            <MarketingSectionCard title="Actions by landing page" description="Each action counts toward the page where the visit began. Calls and texts count button clicks.">
+              <div className="max-h-96 overflow-auto">
+                <table className="w-full text-right text-sm tabular-nums">
+                  <thead><tr>{["Landing page", "Visits", "Call clicks", "Text clicks", "Forms", "Bookings"].map(label =>
+                    <th key={label} scope="col" className="whitespace-nowrap px-3 py-2 first:text-left">{label}</th>)}</tr></thead>
+                  <tbody>{report.landingPagePerformance.map(row => (
+                    <tr key={row.path} className="border-t">
+                      <th scope="row" className="px-3 py-2 text-left font-normal">{row.path}</th>
+                      {[row.visits, row.calls, row.texts, row.forms, row.bookings].map((value, index) =>
+                        <td key={index} className="px-3 py-2">{value}</td>)}
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </MarketingSectionCard>
+          )}
           <div className="grid gap-6 lg:grid-cols-2">
             <MarketingSectionCard
               title="Top pages"
