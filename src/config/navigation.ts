@@ -147,6 +147,7 @@ export const stormAiSettingsSidebar: NavSection[] = [
   {
     items: [
       { label: "General", href: "/settings/storm-ai", exact: true },
+      { label: "Action log", href: "/settings/storm-ai/action-log" },
       { label: "Company policies", href: "/settings/storm-ai/policies" },
       { label: "Technician Assistant", href: "/settings/storm-ai/technician-assistant" },
       { label: "Parts Info", href: "/settings/storm-ai/technician-assistant/parts" },

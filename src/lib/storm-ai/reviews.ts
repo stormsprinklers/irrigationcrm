@@ -8,8 +8,11 @@ import type { Prisma } from "@prisma/client";
 export function owner(user: SessionUser) {
   return { companyId:user.companyId, userId:user.id, role:user.role };
 }
+export function reviewCutoff() {
+  return new Date(Date.now() - 15 * 60_000);
+}
 export function pending(user: SessionUser) {
-  return { ...owner(user), state:"pending", createdAt:{ gt:new Date(Date.now()-15*60000) } };
+  return { ...owner(user), state:"pending", createdAt:{ gt:reviewCutoff() } };
 }
 export async function reviewDetails(user: SessionUser, operation:string, input:unknown) {
   const payload = parseOperation(user.role,operation,input);

@@ -24,6 +24,7 @@ const SETTINGS_KEYWORDS: Record<string, string> = {
   "/settings/holiday-lighting": "holiday christmas lights lighting prices pricing discounts options editor",
   "/settings/role-preview": "roles permissions access preview employee user",
   "/settings/storm-ai": "storm ai artificial intelligence assistant general",
+  "/settings/storm-ai/action-log": "storm ai action log history audit activity requests approvals employees",
   "/settings/storm-ai/policies": "company policies ai instructions rules answers knowledge",
   "/settings/storm-ai/technician-assistant": "technician assistant troubleshooting field tech ai issues",
   "/settings/storm-ai/technician-assistant/parts": "parts info materials technician assistant",

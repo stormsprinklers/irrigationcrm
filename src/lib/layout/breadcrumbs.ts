@@ -95,6 +95,7 @@ const BREADCRUMB_ROOT: Record<string, BreadcrumbNode> = kids({
     Appearance: node("/settings/appearance"),
       "Storm AI": node("/settings/storm-ai", kids({
       General: node("/settings/storm-ai"),
+      "Action log": node("/settings/storm-ai/action-log"),
       "Company policies": node("/settings/storm-ai/policies"),
       "Technician Assistant": node("/settings/storm-ai/technician-assistant", kids({
         Issues: node("/settings/storm-ai/technician-assistant"),

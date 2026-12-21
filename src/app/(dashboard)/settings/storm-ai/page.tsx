@@ -56,7 +56,7 @@ export default function StormAiGeneralPage() {
           <Link href="/storm-ai" className="text-primary underline underline-offset-2">
             /storm-ai
           </Link>
-          ). It only reads CRM data through permission-checked tools.
+          ). Changes and outgoing messages require confirmation.
         </p>
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -73,6 +73,15 @@ export default function StormAiGeneralPage() {
       </section>
 
       <section className="mt-6 grid gap-4 sm:grid-cols-2">
+        <Link
+          href="/settings/storm-ai/action-log"
+          className="rounded-lg border border-border bg-card p-6 transition-colors hover:bg-muted/40 sm:col-span-2"
+        >
+          <h3 className="text-lg font-semibold">Action log</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            See who requested changes, when they made each request and how it was handled.
+          </p>
+        </Link>
         <Link
           href="/settings/storm-ai/policies"
           className="rounded-lg border border-border bg-card p-6 transition-colors hover:bg-muted/40"
