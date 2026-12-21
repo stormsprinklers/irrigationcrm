@@ -147,7 +147,10 @@ export default async function ActionLog({ searchParams }: {
                 </span>
               </summary>
               <dl className="mt-4 grid gap-2 rounded-lg bg-muted/50 p-4">
-                {Object.entries(row.payload as Record<string, unknown>).map(([key, value]) =>
+                {Object.entries(row.payload as Record<string, unknown>)
+                  .filter(([key]) => row.operation !== "create_employee" || user.role === "ADMIN" ||
+                    ["firstName","lastName","role","division","title"].includes(key))
+                  .map(([key, value]) =>
                   <div key={key} className="grid gap-1 sm:grid-cols-[10rem_1fr]">
                     <dt className="capitalize text-muted-foreground">{key.replace(/([A-Z])/g, " $1")}</dt>
                     <dd className="min-w-0 whitespace-pre-wrap break-words">{String(value)}</dd>

@@ -1,3 +1,4 @@
+import { writeStaffAuditLog } from "@/lib/audit/staff-audit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   forbiddenForFieldRole,
@@ -123,6 +124,16 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         _count: { select: { properties: true, visits: true, estimates: true, invoices: true } },
       },
     });
+
+    const changed = (["name","address","city","state","zip","phone","email","status","doNotService",
+      "marketingEmailOptOut","marketingSmsOptOut","tags"] as const)
+      .filter(key => JSON.stringify(existing[key]) !== JSON.stringify(customer[key]));
+    if (changed.length) {
+      const details = (record: typeof existing) => Object.fromEntries(changed.map(key => [key,record[key]]));
+      await writeStaffAuditLog({companyId:user.companyId,actorId:user.id,customerId:id,
+        entityType:"Customer",entityId:id,action:"update",field:changed.join(", "),
+        before:details(existing),after:details(customer)});
+    }
 
     if (body.doNotService === true) {
       await unenrollCustomerFromCampaigns({

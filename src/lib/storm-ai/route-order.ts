@@ -1,5 +1,5 @@
 type Stop = {id:string; latitude:number; longitude:number};
-function miles(a:Stop,b:Stop) {
+export function miles(a:Omit<Stop,"id">,b:Omit<Stop,"id">) {
   const rad = Math.PI/180;
   const h = Math.sin((b.latitude-a.latitude)*rad/2)**2 +
     Math.cos(a.latitude*rad)*Math.cos(b.latitude*rad)*Math.sin((b.longitude-a.longitude)*rad/2)**2;

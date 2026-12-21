@@ -1,8 +1,10 @@
+import { ROLE_DESCRIPTIONS, resolveEmployeeDivision } from "@/lib/employees";
+import type { Division, UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { SessionUser } from "@/lib/api-auth";
 import { fieldVisitAssigneeWhere } from "@/lib/field/access";
 import { getAppBaseUrl } from "@/lib/app-url";
-import { parseOperation } from "./operations";
+import { parseBulk, parseOperation } from "./operations";
 import type { Prisma } from "@prisma/client";
 
 export function owner(user: SessionUser) {
@@ -19,32 +21,29 @@ export async function reviewDetails(user: SessionUser, operation:string, input:u
   const {companyId} = user;
   const id = (key:string) => String(payload[key]);
   const records:Record<string,unknown> = {};
+  if (operation === "create_employee") {
+    if (user.trueRole) throw Error("Forbidden");
+    const existing = await prisma.user.findFirst({
+      where: {companyId, email: {equals: String(payload.email), mode: "insensitive"}}, select: {id:true},
+    });
+    if (existing) throw Error("Employee email already in use");
+    const company = await prisma.company.findUniqueOrThrow({where:{id:companyId}, select:{name:true}});
+    const role = payload.role as UserRole;
+    records.employee = {
+      name: String(payload.firstName) + " " + payload.lastName, company: company.name, role,
+      permissions: ROLE_DESCRIPTIONS[role], division:resolveEmployeeDivision(role,payload.division as Division | undefined),
+      setupEmail:payload.email, onlineBooking:false,
+    };
+  }
   let customerId = payload.customerId ? id("customerId") : undefined;
   const field = user.role === "INSTALLER" || user.role === "TECH";
   if (payload.visitId) {
     const visit = await prisma.visit.findFirstOrThrow({
       where:{ ...(field ? await fieldVisitAssigneeWhere(companyId,user.id) : {companyId}), id:id("visitId") },
-      select:{title:true,startAt:true,endAt:true,status:true,assignedUserId:true,updatedAt:true,customerId:true,
-        invoices: ["record_payment","create_invoice"].includes(operation) ?
-          {where:{companyId},orderBy:{id:"asc"},select:{invoiceNumber:true,total:true,updatedAt:true,status:true,
-            payments:{orderBy:{id:"asc"},select:{amount:true,paidAt:true,refundedAt:true}}}} : false,
-        lineItems: ["record_payment","create_invoice"].includes(operation) ?
-          {orderBy:{id:"asc"},select:{name:true,quantity:true,total:true}} : false}
+      select:{title:true,startAt:true,endAt:true,status:true,assignedUserId:true,updatedAt:true,customerId:true}
     });
     records.visit = visit;
     if (!field) customerId = visit.customerId ?? undefined;
-  }
-  if (payload.invoiceId) {
-    const invoice = await prisma.invoice.findFirstOrThrow({where:{companyId,id:id("invoiceId")},
-      select:{invoiceNumber:true,customerId:true,total:true,status:true,updatedAt:true}});
-    records.invoice = invoice;
-    customerId = invoice.customerId;
-  }
-  if (payload.estimateId) {
-    const estimate = await prisma.estimate.findFirstOrThrow({where:{companyId,id:id("estimateId")},
-      select:{estimateNumber:true,customerId:true,total:true,status:true,updatedAt:true}});
-    records.estimate = estimate;
-    customerId = estimate.customerId;
   }
   if (customerId) {
     const customer = await prisma.customer.findFirstOrThrow({where:{companyId,id:customerId},
@@ -57,17 +56,22 @@ export async function reviewDetails(user: SessionUser, operation:string, input:u
     where:{companyId,customerId,id:id("propertyId")}, select:{address:true,updatedAt:true}});
   if (payload.assignedUserId) records.technician = await prisma.user.findFirstOrThrow({
     where:{companyId,id:id("assignedUserId"),status:"ACTIVE",role:{in:["TECH","INSTALLER"]}},select:{name:true}});
-  if (payload.employeeId) records.employee = await prisma.user.findFirstOrThrow({
+  if (payload.employeeId && operation === "create_task") records.employee = await prisma.user.findFirstOrThrow({
     where:{companyId,id:id("employeeId"),status:"ACTIVE",systemKind:null},select:{name:true}});
-  if (payload.vehicleId) records.vehicle = await prisma.vehicle.findFirstOrThrow({
-    where:{companyId,id:id("vehicleId")},select:{make:true,model:true,updatedAt:true}});
-  if (payload.templateId) records.plan = await prisma.maintenancePlanTemplate.findFirstOrThrow({
-    where:{companyId,id:id("templateId"),active:true},select:{name:true,basePrice:true,updatedAt:true}});
-  if (payload.itemId) records.item = await prisma.priceBookItem.findFirstOrThrow({
-    where:{category:{companyId},id:id("itemId")},select:{name:true,unitPrice:true,updatedAt:true}});
+  else if (payload.employeeId) Object.assign(records, await (await import("./staff")).staffSnapshot(user,operation,payload));
   return {payload,snapshot:JSON.parse(JSON.stringify(records)) as Prisma.JsonObject};
 }
 export async function propose(user:SessionUser,operation:string,input:unknown,source:"Radar"|"ChatGPT") {
+  if (user.trueRole) throw Error("Forbidden");
+  if (operation==="bulk") {
+    const batch=parseBulk(user.role,input);
+    const reviews=await Promise.all(batch.items.map(item=>reviewDetails(user,batch.operation,item)));
+    const rows=await prisma.$transaction(reviews.map(details=>prisma.stormAiReview.create({
+      data:{...owner(user),operation:batch.operation,source,...details},select:{id:true}
+    })));
+    return {status:"Pending itemized review. Nothing executed.",count:rows.length,
+      reviewUrl:getAppBaseUrl()+"/storm-ai/review?ids="+rows.map(row=>row.id).join(",")};
+  }
   const details = await reviewDetails(user,operation,input);
   const row = await prisma.stormAiReview.create({data:{...owner(user),operation,source,...details}});
   return { status:"Pending review. Nothing executed.", reviewUrl:getAppBaseUrl()+"/storm-ai/review?id="+row.id };

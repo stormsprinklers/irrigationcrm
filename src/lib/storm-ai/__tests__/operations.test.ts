@@ -31,6 +31,21 @@ test("reject role violations, unreviewed fields, malformed payments and invalid 
   assert.throws(()=>parseOperation("CSR","reschedule",{visitId:"v",startAt:"2026-12-22T15:00:00Z",endAt:"2026-12-22T13:00:00Z"}));
   assert.deepEqual(parseOperation("CSR","send_sms",{customerId:"c",body:"hello"}),{customerId:"c",body:"hello"});
 });
+test("only admins can propose staff accounts with explicit roles and no compensation writes", () => {
+  const staff = {firstName:"Jane",lastName:"Smith",role:"TECH",email:"Jane@example.com"};
+  for (const role of ["MANAGER","CSR","TECH","INSTALLER","SALES","MARKETER","SOCIAL_MEDIA_MANAGER","BULB_PREP","AFFILIATE","unknown"]) {
+    assert.equal(canUseStormAiTool(role,"propose_create_employee"),false);
+    assert.throws(()=>parseOperation(role,"create_employee",staff));
+  }
+  assert.ok(stormAiToolsForRole("ADMIN").some(t=>t.function.name==="propose_create_employee"));
+  const parse = (fields:object)=>parseOperation("ADMIN","create_employee",{...staff,...fields});
+  assert.deepEqual(parse({}),{...staff,email:"jane@example.com"});
+  assert.throws(()=>parse({hourlyRate:25}));
+  for (const invalid of [{role:undefined},{email:"bad"},{role:"AFFILIATE"},{password:"no"},
+    {companyId:"other"},{payType:"SALARY"},{payType:"HYBRID",hourlyRate:25},
+    {payType:"COMMISSION",commissionPercent:101},{confirm:true}]) assert.throws(()=>parse(invalid));
+});
+
 test("route suggestions preserve the first stop and bound search",()=>{
   const stops=[0,3,1,2].map(longitude=>({id:String(longitude),latitude:0,longitude}));
   assert.deepEqual(routeOrder(stops).order,["0","1","2","3"]);

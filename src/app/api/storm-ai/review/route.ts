@@ -42,12 +42,19 @@ export async function POST(req:Request) {
   if (!details) return Response.json({ok:true});
   const update = (state:string) => prisma.stormAiReview.update({where:{id:review.id},data:{state}});
   try {
+    const employeeCreation = review.operation === "create_employee";
     const response = await dispatch(review.operation,details.payload,
       details.snapshot.customer as {phone?:string;email?:string},review.id,details.snapshot.employee as {name:string} | undefined);
     const result = await response.json();
     if (!response.ok || result?.error || result?.ok===false || result?.success===false) {
       await update("check_result");
       return error(typeof result?.error==="string"?result.error:"Check the record before retrying.");
+    }
+    if (employeeCreation) {
+      await update(result.setupEmailSent ? "accepted" : "setup_email_failed");
+      const email = result.setupEmailSent ? "Setup email sent." : "Setup email failed. Resend it from Employees without creating another account.";
+      const sync = result.lmsSyncStatus === "error" ? " Learning sync failed." : "";
+      return Response.json({ok:true, id:result.id, warning:"Account created. " + email + sync});
     }
     await update(review.operation==="call_customer"?"dial_requested":"accepted");
     return Response.json({ok:true,dial:result?.dial,warning:result?.warning,id:result?.id});

@@ -2,7 +2,11 @@ import type { Prisma } from "@prisma/client";
 import { addZonedDays, zonedWallTimeInputToUtc } from "@/lib/datetime/zoned";
 import type { Operation } from "./operations";
 
-export const actionNames: Record<Operation, string> = {
+export const actionNames: Record<Operation, string> & Record<string,string> = {
+  edit_employee:"Update staff profile", archive_employee:"Archive employee", change_staff_role:"Change staff role",
+  set_availability:"Replace working week", decide_time_off:"Review time off", resend_setup:"Resend invitation",
+  crew_membership:"Change crew membership", area_membership:"Change service area membership",
+  create_employee: "Create staff account and send setup email",
   create_customer: "Create customer", update_customer: "Update customer",
   book_job: "Book job", reschedule: "Reschedule visit", assign: "Assign technician",
   cancel: "Cancel visit", add_note: "Add visit note", create_estimate: "Create estimate",
@@ -15,6 +19,7 @@ export const actionNames: Record<Operation, string> = {
 
 export const statuses = {
   accepted: "Accepted by Radar",
+  setup_email_failed: "Account created, setup email failed",
   dial_requested: "Dialer requested",
   processing: "Processing",
   check_result: "Needs verification",

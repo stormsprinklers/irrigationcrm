@@ -10,8 +10,17 @@ test("browser approvals reject tampering, stale records, cross-user requests and
   const row={id:"r",companyId:"org",userId:"staff",role:"ADMIN",operation:"send_sms",
     payload:{customerId:"c",body:"Hello"},snapshot:{customer:{...customer}},state:"pending",createdAt:new Date()};
   const matches=(q:Record<string,any>)=>Object.entries(q).every(([k,v])=>k==="createdAt"?row.createdAt>v.gt:row[k as keyof typeof row]===v);
+  let duplicate = false;
+  let companyName = "Example";
   const db={
-    company:{findUnique:async()=>({showStormAiFab:true})},
+    user:{findFirst:async({where}:any)=>{
+      assert.equal(where.companyId,"org");
+      assert.equal(where.email.equals,"jane@example.com");
+      return duplicate ? {id:"existing"} : null;
+    }},
+    company:{findUnique:async()=>({showStormAiFab:true}),findUniqueOrThrow:async()=>({
+      name:companyName,
+    })},
     customer:{findFirstOrThrow:async()=>customer},
     stormAiReview:{
       findFirst:async({where}:any)=>matches(where)?{...row}:null,
@@ -23,7 +32,8 @@ test("browser approvals reject tampering, stale records, cross-user requests and
       update:async({data}:any)=>Object.assign(row,data)
     }
   };
-  const dispatch=mock.fn(async()=>Response.json({ok:true}));
+  const dispatch=mock.fn(async (operation:string,_fields:Record<string,unknown>)=>
+    Response.json({ok:true,setupEmailSent:operation !== "create_employee"}));
   const stubs = [["../../api-auth",{getSessionUser:async()=>actor}],["../../prisma",{prisma:db}],["../dispatch",{dispatch}]] as const;
   const saved = new Map();
   for(const [path,exports] of stubs){
@@ -54,6 +64,33 @@ test("browser approvals reject tampering, stale records, cross-user requests and
     assert.equal((await send({action:"reject"})).status,200);
     assert.equal((await send()).status,409);
     assert.equal(dispatch.mock.callCount(),1);
+    row.state="pending";
+    row.operation="record_payment";
+    assert.equal((await send()).status,409);
+    assert.equal(dispatch.mock.callCount(),1);
+    const {reviewDetails}=require("../reviews");
+    const staff={firstName:"Jane",lastName:"Smith",role:"TECH",email:"Jane@example.com"};
+    const details=await reviewDetails(actor,"create_employee",staff);
+    assert.equal(details.snapshot.employee.compensation,undefined);
+    assert.equal(details.snapshot.employee.setupEmail,"jane@example.com");
+    assert.equal(details.snapshot.employee.division,"SERVICE");
+    Object.assign(row,{...details,operation:"create_employee",state:"pending"});
+    actor.role="MANAGER"; row.role="MANAGER";
+    assert.equal((await send()).status,409);
+    actor.role="ADMIN"; row.role="ADMIN";
+    duplicate=true;
+    assert.equal((await send()).status,409);
+    duplicate=false; companyName="Other";
+    assert.equal((await send()).status,409);
+    assert.equal(dispatch.mock.callCount(),1);
+    companyName="Example";
+    const created=await send();
+    assert.equal(created.status,200);
+    assert.match((await created.json()).warning,/Setup email failed/);
+    assert.equal(row.state,"setup_email_failed");
+    assert.equal((await send()).status,409);
+    assert.equal(dispatch.mock.callCount(),2);
+    assert.equal(dispatch.mock.calls[1].arguments[1].hourlyRate,undefined);
   } finally {
     for(const [key,old] of saved) if(old) require.cache[key]=old; else delete require.cache[key];
   }

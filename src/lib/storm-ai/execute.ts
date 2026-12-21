@@ -130,6 +130,8 @@ export async function runStormAiTool(
       return { ok: true, data: await propose(user, name.slice(8), args, ctx?.source ?? "Radar") };
     }
     switch (name) {
+      case "admin_report":
+        return ok(await (await import("./admin-reports")).adminReport(user,args));
       case "list_work_options": {
         const staff = await prisma.user.findMany({ where:{companyId:user.companyId, status:"ACTIVE",systemKind:null,
           role:{in:["ADMIN","MANAGER","CSR","TECH","INSTALLER"]}}, select:{id:true,name:true,role:true},take:100 });
@@ -756,6 +758,8 @@ export async function runStormAiTool(
         return fail("INVALID", `Unknown tool: ${name}`);
     }
   } catch (err) {
+    if (name === "propose_create_employee" && err instanceof Error && err.message === "Employee email already in use")
+      return fail("INVALID","This company already has a staff account with that email. No invitation was sent.");
     if (name.startsWith("propose_")) return fail("INVALID", "Check action details and record IDs.");
     return fail(
       "UNAVAILABLE",

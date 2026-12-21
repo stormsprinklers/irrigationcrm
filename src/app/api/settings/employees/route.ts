@@ -59,7 +59,10 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const resolvedPay = resolveCreateEmployeePay(
+    if (body.omitPayDefaults && (user.role !== "ADMIN" || user.trueRole)) return forbiddenResponse();
+    const resolvedPay = body.omitPayDefaults
+      ? {payType:null, hourlyRate:null, commissionPercent:null}
+      : resolveCreateEmployeePay(
       employeeRole,
       { payType, hourlyRate, commissionPercent },
       company
@@ -86,7 +89,7 @@ export async function POST(request: NextRequest) {
         payType: resolvedPay.payType,
         hourlyRate: resolvedPay.hourlyRate,
         commissionPercent: resolvedPay.commissionPercent,
-        annualSalary: annualSalary != null ? Number(annualSalary) : null,
+        annualSalary: !body.omitPayDefaults && annualSalary != null ? Number(annualSalary) : null,
         websiteTeamSlug: websiteTeamSlug ? String(websiteTeamSlug) : null,
         onlineBookingEnabled:
           employeeRole === UserRole.AFFILIATE ? false : Boolean(body.onlineBookingEnabled),

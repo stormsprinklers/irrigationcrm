@@ -8,7 +8,7 @@ async function submit(body:object) {
   if (!response.ok) throw Error(data.error || "Request failed");
   return data;
 }
-export function Decision({id}:{id:string}) {
+export function Decision({id,createEmployee}:{id:string;createEmployee?:boolean}) {
   const [status,setStatus] = useState("");
   async function decide(action:"confirm"|"reject") {
     setStatus("Submitting...");
@@ -22,8 +22,32 @@ export function Decision({id}:{id:string}) {
   }
   return status?<p role="status">{status}</p>:<div className="flex gap-3">
     <Button variant="outline" onClick={()=>decide("reject")}>Reject</Button>
-    <Button onClick={()=>decide("confirm")}>Confirm action</Button>
+    <Button onClick={()=>decide("confirm")}>{createEmployee ? "Create account and send setup email" : "Confirm action"}</Button>
   </div>;
+}
+export function BatchDecision({ids}:{ids:string[]}) {
+  const [started,setStarted]=useState(false);
+  const [results,setResults]=useState<string[]>([]);
+  async function run(action:"confirm"|"reject") {
+    if(started) return;
+    setStarted(true);
+    for (const [i,id] of ids.entries()) {
+      let message;
+      try {
+        const result=await submit({action,id});
+        message=action==="reject"?"Rejected":result.warning || "Accepted";
+      } catch(err) {
+        message=err instanceof Error ? err.message : "Verify outcome in Staff activity.";
+      }
+      setResults(prev=>[...prev,"Item "+(i+1)+" · "+message]);
+    }
+  }
+  return <section className="space-y-3 rounded-xl border p-4">
+    <p>Review every item above. Each is checked separately. Keep this page open. Earlier changes remain if another item fails.</p>
+    <Button disabled={started} variant="outline" onClick={()=>run("reject")}>Reject all</Button>{" "}
+    <Button disabled={started} onClick={()=>run("confirm")}>Confirm all {ids.length} actions</Button>
+    <div aria-live="polite">{results.map(line=><p key={line}>{line}</p>)}</div>
+  </section>;
 }
 export function Memory({initial}:{initial:string}) {
   const [text,setText] = useState(initial);
