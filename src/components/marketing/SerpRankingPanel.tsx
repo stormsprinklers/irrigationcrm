@@ -53,8 +53,8 @@ const ORGANIC_CONFIG: SerpRankingPanelConfig = {
   rankingsApiPath: "/api/marketing/organic-seo/rankings",
   title: "Organic ranking map",
   description:
-    "Your website's position in Google organic search by city. Results use mobile Google Search via SerpAPI.",
-  sourceLabel: "SerpAPI Google Search (mobile)",
+    "Google organic results by city and device. Refresh checks the selected device only.",
+  sourceLabel: "SerpAPI Google Search",
   mockSourceLabel: "Sample data",
   emptySettingsMessage:
     "Add organic keywords, your website URL, and target locations in Settings → Search rankings.",
@@ -80,6 +80,7 @@ export function SerpRankingPanel({ variant, compact = false }: Props) {
   const [rankings, setRankings] = useState<SerpApiRankingsResponse | null>(null);
   const [serpStatus, setSerpStatus] = useState<SerpStatus | null>(null);
   const [selectedKeyword, setSelectedKeyword] = useState("");
+  const [device, setDevice] = useState("mobile");
   const [loadingSettings, setLoadingSettings] = useState(true);
   const [loadingRankings, setLoadingRankings] = useState(false);
 
@@ -119,6 +120,7 @@ export function SerpRankingPanel({ variant, compact = false }: Props) {
       setLoadingRankings(true);
       try {
         const params = new URLSearchParams({ keyword });
+        if (config.channel === "ORGANIC") params.set("device", device);
         if (refresh) params.set("refresh", "1");
 
         const res = await fetch(`${config.rankingsApiPath}?${params}`);
@@ -145,7 +147,7 @@ export function SerpRankingPanel({ variant, compact = false }: Props) {
         setLoadingRankings(false);
       }
     },
-    [config.rankingsApiPath, loadSerpStatus]
+    [config.rankingsApiPath, config.channel, device, loadSerpStatus]
   );
 
   useEffect(() => {
@@ -191,11 +193,20 @@ export function SerpRankingPanel({ variant, compact = false }: Props) {
               Settings
             </Link>
           </Button>
+          {config.channel === "ORGANIC" && (
+            <select aria-label="Ranking device" className="h-9 rounded-md border bg-background px-3 text-sm"
+              value={device} disabled={loadingRankings}
+              onChange={e => { setRankings(null); setDevice(e.target.value); }}>
+              <option value="mobile">Mobile</option>
+              <option value="desktop">Desktop</option>
+            </select>
+          )}
           {keywords.length ? (
             <select
               className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
               value={selectedKeyword}
-              onChange={(event) => setSelectedKeyword(event.target.value)}
+              disabled={loadingRankings}
+              onChange={(event) => { setRankings(null); setSelectedKeyword(event.target.value); }}
             >
               {keywords.map((keyword) => (
                 <option key={keyword.id} value={keyword.keyword}>
@@ -225,7 +236,7 @@ export function SerpRankingPanel({ variant, compact = false }: Props) {
       <CardContent>
         {usingLiveData && serpStatus ? (
           <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-            <p className="font-medium">SerpAPI usage (mobile · free plan protection)</p>
+            <p className="font-medium">SerpAPI usage · shared quota</p>
             <p className="mt-1">
               Hourly: {serpStatus.quota.hourlyUsed}/{serpStatus.quota.hourlyLimit} used ·{" "}
               {serpStatus.quota.hourlyRemaining} remaining
@@ -259,6 +270,7 @@ export function SerpRankingPanel({ variant, compact = false }: Props) {
               Tracking <span className="font-medium text-foreground">{rankings.businessName}</span>{" "}
               for &ldquo;{rankings.keyword}&rdquo; ·{" "}
               {rankings.source === "mock" ? config.mockSourceLabel : config.sourceLabel}
+              {config.channel === "ORGANIC" && rankings.source !== "mock" && " · " + device}
             </p>
             {rankings.cacheStatus === "cache_only" &&
             rankings.cities.some((city) => city.topBusinesses.length === 0) ? (

@@ -94,6 +94,7 @@ export async function fetchGoogleLocalResults(params: {
 }
 
 export async function fetchGoogleOrganicResults(params: {
+  device?: "desktop" | "mobile";
   keyword: string;
   location?: string;
   latitude?: number;
@@ -113,6 +114,7 @@ export async function fetchGoogleOrganicResults(params: {
   }
   applyCommonSearchParams(url);
 
+  url.searchParams.set("device", params.device ?? SERPAPI_DEVICE);
   const data = await serpApiFetch<SerpApiResponse>(url, {
     apiKey,
     endpoint: "google",
@@ -148,6 +150,7 @@ export async function fetchLocalPackRankings(params: {
 }
 
 export async function fetchOrganicRankings(params: {
+  device?: "desktop" | "mobile";
   keyword: string;
   canonicalName: string;
   latitude?: number;
@@ -156,6 +159,7 @@ export async function fetchOrganicRankings(params: {
 }) {
   const location = canonicalNameToSerpLocation(params.canonicalName);
   const organicResults = await fetchGoogleOrganicResults({
+    device: params.device,
     keyword: params.keyword,
     location,
     latitude: params.latitude,

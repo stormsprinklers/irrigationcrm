@@ -25,7 +25,7 @@ export async function buildSeoReachContext(companyId: string): Promise<SeoReachC
       select: { id: true, name: true },
     }),
     prisma.localSeoRankingCache.findMany({
-      where: { companyId, channel: "ORGANIC" },
+      where: { companyId, channel: "ORGANIC", NOT: { keyword: { startsWith: "[desktop] " } } },
       select: {
         keyword: true,
         ourRank: true,

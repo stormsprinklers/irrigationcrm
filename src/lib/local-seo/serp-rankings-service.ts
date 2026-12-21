@@ -20,6 +20,7 @@ import { prisma } from "@/lib/prisma";
 const PRECISE_LOCATION_TARGETING_ROLLOUT = new Date("2026-09-30T23:30:00.000Z");
 
 type GetRankingsOptions = {
+  device?: "desktop" | "mobile";
   companyId: string;
   channel: LocalSeoChannel;
   keyword: string;
@@ -114,10 +115,14 @@ export async function getSerpRankings(options: GetRankingsOptions): Promise<Serp
     throw new Error("Set your website URL in Settings → Search rankings before refreshing organic rankings");
   }
 
-  const endpoint = channel === "ORGANIC" ? "google" : "google_local";
+  const desktop = channel === "ORGANIC" && options.device === "desktop";
+  // Existing cache entries and search logs were exclusively mobile.
+  if (keyword.startsWith("[desktop] ")) throw new Error("Reserved keyword prefix");
+  const cacheKeyword = desktop ? "[desktop] " + keyword : keyword;
+  const endpoint = desktop ? "google_desktop" : channel === "ORGANIC" ? "google" : "google_local";
   const quota = await getSerpApiQuotaUsage(countSerpSearches);
   const cacheRows = await prisma.localSeoRankingCache.findMany({
-    where: { companyId, channel, keyword },
+    where: { companyId, channel, keyword: cacheKeyword },
     select: {
       cityId: true,
       ourRank: true,
@@ -150,6 +155,7 @@ export async function getSerpRankings(options: GetRankingsOptions): Promise<Serp
     const result =
       channel === "ORGANIC"
         ? await fetchOrganicRankings({
+            device: desktop ? "desktop" : "mobile",
             keyword,
             canonicalName: city.canonicalName,
             latitude: city.latitude,
@@ -176,14 +182,14 @@ export async function getSerpRankings(options: GetRankingsOptions): Promise<Serp
         companyId_channel_keyword_cityId: {
           companyId,
           channel,
-          keyword,
+          keyword: cacheKeyword,
           cityId: city.id,
         },
       },
       create: {
         companyId,
         channel,
-        keyword,
+        keyword: cacheKeyword,
         cityId: city.id,
         ourRank: result.ourRank,
         topBusinesses: result.topBusinesses,
@@ -287,6 +293,7 @@ export async function getSerpQuotaStatus() {
     configured: isSerpApiConfigured(),
     liveRankingsEnabled: isSerpApiConfigured(),
     device: "mobile" as const,
+    organicDevices: ["mobile", "desktop"] as const,
     quota,
   };
 }

@@ -9,6 +9,8 @@ export async function GET(request: NextRequest) {
     const user = await requireSessionUser();
     const keyword = request.nextUrl.searchParams.get("keyword")?.trim();
     const refresh = request.nextUrl.searchParams.get("refresh") === "1";
+    const device = request.nextUrl.searchParams.get("device") ?? "mobile";
+    if (device !== "mobile" && device !== "desktop") return badRequestResponse("Unsupported device");
     const mock = request.nextUrl.searchParams.get("mock") === "1";
 
     const [company, keywords, cities] = await Promise.all([
@@ -57,6 +59,7 @@ export async function GET(request: NextRequest) {
     const data = await getSerpRankings({
       companyId: user.companyId,
       channel: "ORGANIC",
+      device,
       keyword: selectedKeyword,
       trackedName,
       websiteUrl,
@@ -66,10 +69,10 @@ export async function GET(request: NextRequest) {
     });
 
     if (refresh && data.quota?.citiesSkipped) {
-      return NextResponse.json(data, { status: 207 });
+      return NextResponse.json({ ...data, device }, { status: 207 });
     }
 
-    return NextResponse.json(data);
+    return NextResponse.json({ ...data, device });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") {
       return unauthorizedResponse();

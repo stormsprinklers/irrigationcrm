@@ -282,7 +282,7 @@ export function SerpRankingsSettings() {
         <CardTitle className="text-base">Search ranking targets</CardTitle>
         <p className="text-sm text-muted-foreground">
           Configure keywords and Utah locations for Google Business Profile local pack and organic
-          website rankings. All SerpAPI searches use mobile results.
+          website rankings. Organic checks support mobile and desktop. Local pack checks use mobile.
         </p>
       </CardHeader>
       <CardContent className="space-y-6">

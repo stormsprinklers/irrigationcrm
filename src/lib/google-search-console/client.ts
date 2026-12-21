@@ -188,7 +188,7 @@ export async function listSearchConsoleSites(companyId: string): Promise<GscSite
     .sort((a, b) => a.siteUrl.localeCompare(b.siteUrl)));
 }
 
-async function querySearchAnalytics(
+export async function querySearchAnalytics(
   accessToken: string,
   siteUrl: string,
   body: Record<string, unknown>
