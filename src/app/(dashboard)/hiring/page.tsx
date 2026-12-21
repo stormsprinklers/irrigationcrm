@@ -22,6 +22,7 @@ type Applicant = {
   integrityMeaning: string;
   inconvenientServiceExample: string;
   personalGoals: string;
+  metadata?: {attribution?:{source?:string;campaign?:string}};
   aiScore: number | null;
   aiScoreBreakdown: ApplicantScoreBreakdown | null;
   stage: "REJECTED" | "MAYBE" | "GOOD_FIT";
@@ -166,7 +167,8 @@ export default function HiringApplicantsPage() {
       <PageHeader
         breadcrumb={["Hiring", "Applicants"]}
         title="Applicants"
-        subtitle="Careers applications scored and sorted for hiring review."
+        subtitle="Scores are advisory. Review low scores before deciding whether to invite or reject."
+        actions={<Button asChild><Link href="/hiring/calendar">My interview calendar</Link></Button>}
       />
 
       <div className="mb-4 flex flex-wrap gap-2">
@@ -246,6 +248,8 @@ export default function HiringApplicantsPage() {
                           </div>
                           <p className="truncate text-xs text-muted-foreground">
                             {row.jobTitle || row.jobSlug}
+                            {typeof row.metadata?.attribution?.source==="string" && <span className="block text-xs">Source · {row.metadata.attribution.source}</span>}
+                            {row.stage==="MAYBE" && (row.aiScore??0)<6 && <strong className="block text-amber-800">Needs human review</strong>}
                           </p>
                           <p className="text-[11px] text-muted-foreground/75">
                             Applied{" "}

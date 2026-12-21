@@ -48,10 +48,10 @@ import type { CompanyInboxBadgeCounts } from "@/lib/inbox/badge-types";
 function filterOtherNav(
   items: NavItem[],
   role: string | undefined,
-  flags: { maintenancePlans: boolean }
+  flags: { maintenancePlans: boolean; assignedHiring:boolean }
 ) {
   return items.filter((item) => {
-    if (item.href === "/hiring") return canAccessHiring(role);
+    if (item.href === "/hiring") return canAccessHiring(role) || flags.assignedHiring;
     if (item.href === "/vehicles") return canViewVehicles(role);
     if (item.href === "/maintenance-plans") {
       return flags.maintenancePlans && canViewMaintenancePlansNav(role);
@@ -123,7 +123,15 @@ export function TopNav() {
     if (item.href === "/reporting") return canViewReporting(role);
     return true;
   });
+  const [assignedHiring,setAssignedHiring]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    setAssignedHiring(false);
+    if(role==="CSR") fetch("/api/hiring/access").then(r=>r.json()).then(x=>{if(active)setAssignedHiring(x.allowed===true)}).catch(()=>{});
+    return ()=>{active=false};
+  },[role,session?.user?.id]);
   const otherItems = filterOtherNav(otherNav, role, {
+    assignedHiring,
     maintenancePlans: brand.maintenancePlansFeaturesEnabled,
   });
   const otherActive = isOtherNavActive(pathname, otherItems);

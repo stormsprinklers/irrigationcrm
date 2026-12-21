@@ -12,6 +12,10 @@ import { stageLabel } from "@/lib/hiring/permissions";
 import { formatPhoneDisplay } from "@/lib/inbox/phone";
 
 type Applicant = {
+  hasPhoto?:boolean;
+  canOnboard?:boolean;
+  admin?:boolean;
+  metadata?:{employeeId?:string;screening?:Record<string,string>;attribution?:Record<string,string>};
   id: string;
   name: string;
   email: string;
@@ -42,6 +46,7 @@ const STAGES: Array<Applicant["stage"]> = ["GOOD_FIT", "MAYBE", "REJECTED"];
 export default function HiringApplicantDetailPage() {
   const params = useParams<{ id: string }>();
   const [applicant, setApplicant] = useState<Applicant | null>(null);
+  const [showPhoto,setShowPhoto]=useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -77,7 +82,7 @@ export default function HiringApplicantDetailPage() {
         toast.error("Failed to update");
         return;
       }
-      setApplicant(await res.json());
+      await load();
       toast.success(`Moved to ${stageLabel(stage)}`);
     } finally {
       setBusy(false);
@@ -103,6 +108,9 @@ export default function HiringApplicantDetailPage() {
     );
   }
 
+  const tags=applicant.metadata?.attribution;
+  const checks=applicant.metadata?.screening;
+  const employeeRole=applicant.jobSlug.includes("install")?"INSTALLER":applicant.jobSlug.includes("dispatcher")?"CSR":applicant.jobSlug.includes("manager")&&applicant.admin?"MANAGER":"TECH";
   return (
     <ContentArea className="max-w-3xl">
       <PageHeader
@@ -127,6 +135,33 @@ export default function HiringApplicantDetailPage() {
         }
       />
 
+      <section className="my-5 space-y-3 rounded-xl bg-white p-5 shadow-sm">
+        <h2 className="font-semibold">Application details</h2>
+        {checks && <p>Background check · {checks.background} · Drug test · {checks.drug} · Valid license · {checks.driver} · Speaks English · {checks.english}</p>}
+        <dl className="grid gap-2 text-sm sm:grid-cols-2">
+          {["source","medium","campaign","term","content","sourceBucket","landingPage"].map(k=>{
+            const value=tags?.["utm_"+k]??tags?.[k];
+            return typeof value==="string"&&value?<div key={k} className="break-words"><dt className="font-medium">{["sourceBucket","landingPage"].includes(k)?(k==="sourceBucket"?"Channel":"Landing page"):"utm_"+k}</dt><dd>{value.split("?")[0]}</dd></div>:null;
+          })}
+        </dl>
+        {applicant.hasPhoto && <><Button variant="outline" onClick={()=>setShowPhoto(!showPhoto)}>{showPhoto?"Hide":"View"} driver’s license</Button>
+          {showPhoto && <img src={"/api/hiring/applicants/"+applicant.id+"/license"} alt="Driver’s license" className="max-h-96 w-full object-contain" />}</>}
+        {applicant.metadata?.employeeId?<p>Employee profile created</p>:applicant.canOnboard&&applicant.stage!=="REJECTED"&&
+          <form className="flex flex-wrap items-center gap-3" onSubmit={async e=>{
+            e.preventDefault();
+            const role=new FormData(e.currentTarget).get("role");
+            if(!confirm("Create an active "+role+" employee profile for "+applicant.name+"? The license photo will be deleted. No welcome message will be sent."))return;
+            setBusy(true);
+            try{
+              const r=await fetch("/api/hiring/applicants/"+applicant.id+"/employee",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({role})});
+              if(!r.ok){toast.error((await r.json()).error);return}
+              setShowPhoto(false);await load();toast.success("Employee profile created");
+            }finally{setBusy(false)}
+          }}>
+          <label>Employee role <select className="rounded-lg border p-2" name="role" defaultValue={employeeRole}>
+            {["TECH","INSTALLER","CSR","SALES",...(applicant.admin?["MANAGER"]:[])].map(r=><option key={r}>{r}</option>)}
+          </select></label><Button disabled={busy}>Create employee profile</Button></form>}
+      </section>
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <span
           className={cn(

@@ -1,3 +1,4 @@
+import {calendarBusy} from "./calendar";
 import { addMinutes, isBefore } from "date-fns";
 import { DEFAULT_BUSINESS_HOURS, type BusinessHoursDay } from "@/lib/company/types";
 import {
@@ -88,6 +89,7 @@ export async function getHiringManagerSlots(params: {
   });
 
   const busy = [
+    ...await calendarBusy(params.managerUserId,rangeStart,rangeEnd),
     ...existing.map((row) => ({ start: row.startAt, end: row.endAt })),
     ...blocked.map((row) => ({ start: new Date(row.startAt), end: new Date(row.endAt) })),
   ];
@@ -140,10 +142,10 @@ export async function resolveHiringManagerForJob(companyId: string, jobSlug: str
     where: { companyId_jobSlug: { companyId, jobSlug } },
     select: {
       hiringManagerUserId: true,
-      hiringManager: { select: { id: true, name: true, email: true } },
+      hiringManager: { select: { id: true, name: true, email: true, status:true, companyId:true } },
     },
   });
-  if (assignment) return assignment.hiringManager;
+  if (assignment) return assignment.hiringManager.companyId===companyId && assignment.hiringManager.status==='ACTIVE' ? assignment.hiringManager : null;
 
   const fallback = await prisma.user.findFirst({
     where: {

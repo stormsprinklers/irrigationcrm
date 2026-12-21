@@ -5,14 +5,14 @@ import {
   requireSessionUser,
   unauthorizedResponse,
 } from "@/lib/api-auth";
-import { canAccessHiring } from "@/lib/hiring/permissions";
+
 import { fetchWebsiteCareerJobs } from "@/lib/hiring/website-catalog";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
   try {
     const user = await requireSessionUser();
-    if (!canAccessHiring(user.role)) return forbiddenResponse();
+    if (user.role!=="ADMIN") return forbiddenResponse();
 
     const [assignments, managers, applicantJobs, websiteJobs] = await Promise.all([
       prisma.hiringRoleAssignment.findMany({
@@ -26,7 +26,7 @@ export async function GET() {
         where: {
           companyId: user.companyId,
           status: "ACTIVE",
-          role: { in: ["ADMIN", "MANAGER"] },
+          role: { in: ["ADMIN", "MANAGER","CSR"] },
         },
         select: { id: true, name: true, email: true, role: true },
         orderBy: { name: "asc" },
@@ -93,7 +93,7 @@ export async function GET() {
 export async function PUT(request: NextRequest) {
   try {
     const user = await requireSessionUser();
-    if (!canAccessHiring(user.role)) return forbiddenResponse();
+    if (user.role!=="ADMIN") return forbiddenResponse();
     const body = await request.json();
 
     const jobSlug = String(body.jobSlug ?? "").trim();
@@ -112,7 +112,7 @@ export async function PUT(request: NextRequest) {
         id: hiringManagerUserId,
         companyId: user.companyId,
         status: "ACTIVE",
-        role: { in: ["ADMIN", "MANAGER"] },
+        role: { in: ["ADMIN", "MANAGER","CSR"] },
       },
     });
     if (!manager) return badRequestResponse("Invalid hiring manager");
@@ -153,7 +153,7 @@ export async function PUT(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     const user = await requireSessionUser();
-    if (!canAccessHiring(user.role)) return forbiddenResponse();
+    if (user.role!=="ADMIN") return forbiddenResponse();
     const jobSlug = request.nextUrl.searchParams.get("jobSlug")?.trim();
     if (!jobSlug) return badRequestResponse("jobSlug is required");
 

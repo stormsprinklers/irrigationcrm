@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "vercel-build": "tsx scripts/validate-security-config.ts && tsx prisma/predeploy-backfill.ts && prisma db execute --schema prisma/schema.prisma --file prisma/patches/technical_seo.sql && next build",
+    "vercel-build": "tsx scripts/validate-security-config.ts && tsx prisma/predeploy-backfill.ts && prisma db execute --schema prisma/schema.prisma --file prisma/patches/technical_seo.sql && prisma db execute --schema prisma/schema.prisma --file prisma/patches/hiring_private.sql && next build",
     "start": "next start",
     "lint": "eslint src scripts prisma --ext .ts,.tsx,.mts,.cts",
     "typecheck": "tsc --noEmit",

@@ -29,6 +29,7 @@ export function HiringBookingClient({ token }: { token: string }) {
   const [info, setInfo] = useState<BookingInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sms,setSms]=useState(false);
   const [booking, setBooking] = useState(false);
   const [confirmed, setConfirmed] = useState<{ startAt: string } | null>(null);
 
@@ -65,7 +66,7 @@ export function HiringBookingClient({ token }: { token: string }) {
       const res = await fetch(`/api/book/hiring/${token}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ startAt }),
+        body: JSON.stringify({ startAt, sms }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -117,6 +118,9 @@ export function HiringBookingClient({ token }: { token: string }) {
 
       {error ? <p className="text-sm text-red-700">{error}</p> : null}
 
+      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={sms} onChange={e=>setSms(e.target.checked)} />
+        Text me one reminder from {info.company.name} 10 minutes before my phone screen at the number on my application. Optional. Message and data rates may apply. Reply STOP to opt out.
+      </label>
       {!info.slots.length ? (
         <p className="text-sm text-slate-600">
           No times are open right now. Please check back soon or contact {info.company.name}.

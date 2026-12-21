@@ -94,6 +94,8 @@ export function captureWebsiteLeadFormFields(
 }
 
 export const websiteCareersApplicationSchema = z.object({
+  licenseJpeg: z.string().max(3500000).optional(),
+  screening: z.object({background:z.literal("yes"),drug:z.literal("yes"),driver:z.literal("yes"),english:z.enum(["yes","no"])}).optional(),
   externalId: z.string().min(1),
   name: z.string().min(1),
   email: z.string().email(),

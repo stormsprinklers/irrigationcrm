@@ -2,6 +2,7 @@
   "framework": "nextjs",
   "buildCommand": "npm run vercel-build",
   "crons": [
+    {"path":"/api/cron/hiring","schedule":"* * * * *"},
     {
       "path": "/api/cron/marketing/technical-seo",
       "schedule": "23 */6 * * *"

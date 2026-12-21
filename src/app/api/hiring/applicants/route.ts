@@ -6,19 +6,15 @@ import {
   unauthorizedResponse,
 } from "@/lib/api-auth";
 import { serializeApplicant } from "@/lib/hiring/applicants";
-import { migrateCareersIntoHiring } from "@/lib/hiring/migrate-careers";
-import { canAccessHiring } from "@/lib/hiring/permissions";
+
+import { hiringScope } from "@/lib/hiring/access";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await requireSessionUser();
-    if (!canAccessHiring(user.role)) return forbiddenResponse();
-
-    // Pull historical careers submissions into Hiring (idempotent).
-    await migrateCareersIntoHiring(user.companyId).catch((err) =>
-      console.error("Careers → hiring migrate failed", err)
-    );
+    const scope=await hiringScope(user);
+    if (!scope) return forbiddenResponse();
 
     const jobSlug = request.nextUrl.searchParams.get("jobSlug");
     const stageParam = request.nextUrl.searchParams.get("stage");
@@ -29,13 +25,13 @@ export async function GET(request: NextRequest) {
 
     const applicants = await prisma.jobApplicant.findMany({
       where: {
-        companyId: user.companyId,
-        ...(jobSlug ? { jobSlug } : {}),
+        ...scope,
+        ...(jobSlug ? { AND: [{jobSlug}] } : {}),
         ...(stage ? { stage } : {}),
       },
       include: {
         bookings: {
-          where: { status: "SCHEDULED" },
+          where: { status: "SCHEDULED", startAt:{gte:new Date()} },
           orderBy: { startAt: "asc" },
           take: 1,
           include: { manager: { select: { id: true, name: true } } },
@@ -54,7 +50,7 @@ export async function GET(request: NextRequest) {
 
     const positions = await prisma.jobApplicant.groupBy({
       by: ["jobSlug", "jobTitle"],
-      where: { companyId: user.companyId },
+      where: scope,
       _count: { _all: true },
     });
 

@@ -49,6 +49,7 @@ export const hiringSidebar: NavSection[] = [
   {
     items: [
       { label: "Applicants", href: "/hiring" },
+      { label:"My interview calendar",href:"/hiring/calendar" },
       { label: "Setup", href: "/hiring/setup" },
     ],
   },

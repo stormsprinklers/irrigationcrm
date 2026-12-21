@@ -1,3 +1,4 @@
+import { seal } from "./private";
 import { randomBytes } from "crypto";
 import { AppNotificationType, type ApplicantStage, type JobApplicant, Prisma } from "@prisma/client";
 import { sendCompanyEmail } from "@/lib/inbox/email-branding";
@@ -37,7 +38,7 @@ export function serializeApplicant(
   }
 ) {
   const upcoming = (applicant.bookings ?? [])
-    .filter((b) => b.status === "SCHEDULED")
+    .filter((b) => b.status === "SCHEDULED" && b.startAt.getTime() >= Date.now())
     .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())[0];
 
   return {
@@ -194,10 +195,12 @@ export async function createApplicantFromCareers(
   const stage = options?.skipScoring ? ("MAYBE" as const) : stageFromAiScore(aiScore);
 
   const metadata = mergeMetadata(input.metadata ?? null, {
+    ...(input.screening ? {screening: input.screening} : {}),
     ...(scored ? { aiScoreBreakdown: scored } : {}),
   });
 
-  const applicant = await prisma.jobApplicant.create({
+  const applicant = await prisma.$transaction(async tx => {
+    const created = await tx.jobApplicant.create({
     data: {
       companyId,
       externalId: input.externalId,
@@ -216,6 +219,14 @@ export async function createApplicantFromCareers(
       stageSource: options?.skipScoring ? "MANUAL" : "AI",
       metadata,
     },
+  });
+
+    if (input.licenseJpeg) {
+      const ciphertext=seal(input.licenseJpeg,companyId+":"+created.id);
+      await tx.$executeRaw `INSERT INTO hiring_documents(applicant_id,encrypted_photo,expires_at)
+        VALUES (${created.id},${ciphertext},now()+interval '30 days')`;
+    }
+    return created;
   });
 
   if (!options?.skipNotify) {
@@ -237,7 +248,7 @@ export async function createApplicantFromCareers(
     !options?.skipScoring &&
     applicantQualifiesForBookingInvite(stage, aiScore, "AI")
   ) {
-    void sendHiringBookingInvite(applicant.id);
+    await sendHiringBookingInvite(applicant.id);
   }
 
   return { applicant, created: true };
@@ -250,15 +261,11 @@ async function hiringNotifyUserIds(companyId: string, jobSlug: string) {
   });
   if (assignment) return [assignment.hiringManagerUserId];
 
-  const managers = await prisma.user.findMany({
-    where: {
-      companyId,
-      status: "ACTIVE",
-      role: { in: ["ADMIN", "MANAGER"] },
-    },
-    select: { id: true },
+  const fallback=await prisma.user.findFirstOrThrow({
+    where:{companyId,status:"ACTIVE",role:{in:["ADMIN","MANAGER"]}},
+    orderBy:{createdAt:"asc"},select:{id:true}
   });
-  return managers.map((u) => u.id);
+  return [fallback.id];
 }
 
 export async function updateApplicantStage(
@@ -288,7 +295,7 @@ export async function updateApplicantStage(
     applicantQualifiesForBookingInvite(stage, updated.aiScore, updated.stageSource) &&
     !updated.bookingInviteSentAt
   ) {
-    void sendHiringBookingInvite(updated.id);
+    await sendHiringBookingInvite(updated.id);
   }
 
   return updated;

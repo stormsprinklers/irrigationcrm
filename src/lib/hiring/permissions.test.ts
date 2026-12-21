@@ -26,8 +26,8 @@ test("rejected applicants never receive booking invitations", () => {
 });
 
 test("score stages keep the invitation cutoff at six", () => {
-  assert.equal(stageFromAiScore(0), "REJECTED");
-  assert.equal(stageFromAiScore(5), "REJECTED");
+  assert.equal(stageFromAiScore(0), "MAYBE");
+  assert.equal(stageFromAiScore(5), "MAYBE");
   assert.equal(stageFromAiScore(6), "MAYBE");
   assert.equal(stageFromAiScore(9), "MAYBE");
   assert.equal(stageFromAiScore(10), "GOOD_FIT");

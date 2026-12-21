@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { NextRequest, NextResponse } from "next/server";
 import { IntegrationType } from "@prisma/client";
 import { authenticateIntegration, isIntegrationContext } from "@/lib/integrations/auth";
@@ -25,16 +26,27 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    if (request.nextUrl.pathname.endsWith("/screened") || parsed.data.licenseJpeg || parsed.data.screening) {
+      const {licenseJpeg, screening,jobSlug} = parsed.data;
+      if (!licenseJpeg || !screening || (jobSlug.startsWith("residential-irrigation-repair-technician-") && screening.english !== "yes"))
+        return NextResponse.json({error:"Incomplete screening"},{status:400});
+      const photo = sharp(Buffer.from(licenseJpeg,"base64"),{limitInputPixels:3000000});
+      const info=await photo.metadata().catch(()=>null);
+      if (!info || info.format!=="jpeg" || Math.min(info.width,info.height)<250)
+        return NextResponse.json({error:"Invalid image"},{status:400});
+      parsed.data.licenseJpeg=(await photo.jpeg({quality:90}).toBuffer()).toString("base64");
+    }
     const result = await createApplicantFromCareers(auth.companyId, parsed.data);
     await logIntegrationAudit({
       companyId: auth.companyId,
       integrationType: IntegrationType.WEBSITE,
       action: "website.careers.create",
-      payload: { externalId: parsed.data.externalId },
+      payload: { applicantId: result.applicant.id },
       status: "success",
     });
     return NextResponse.json(
       {
+        licenseStored: Boolean(parsed.data.licenseJpeg && result.created),
         applicantId: result.applicant.id,
         created: result.created,
         stage: result.applicant.stage,
@@ -43,12 +55,12 @@ export async function POST(request: NextRequest) {
       { status: result.created ? 201 : 200 }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to create applicant";
+    const message = "Failed to create applicant";
     await logIntegrationAudit({
       companyId: auth.companyId,
       integrationType: IntegrationType.WEBSITE,
       action: "website.careers.create",
-      payload: body,
+      payload: {jobSlug:parsed.data.jobSlug},
       status: "error",
       error: message,
     });

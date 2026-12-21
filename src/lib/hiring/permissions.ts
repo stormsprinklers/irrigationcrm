@@ -7,7 +7,7 @@ export function canAccessHiring(role: string | null | undefined) {
 
 export function stageFromAiScore(score: number | null | undefined): ApplicantStage {
   if (score == null || !Number.isFinite(score)) return "MAYBE";
-  if (score <= 5) return "REJECTED";
+  // A person must decide whether to reject an applicant.
   if (score >= 10) return "GOOD_FIT";
   return "MAYBE";
 }

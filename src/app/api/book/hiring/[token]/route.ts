@@ -1,3 +1,4 @@
+import {addInterview} from "@/lib/hiring/calendar";
 import { NextRequest, NextResponse } from "next/server";
 import { AppNotificationType } from "@prisma/client";
 import { addMinutes } from "date-fns";
@@ -131,7 +132,14 @@ export async function POST(request: NextRequest, { params }: Params) {
   }
 
   const endAt = addMinutes(startAt, HIRING_SCREEN_MINUTES);
-  const booking = await prisma.hiringScreenBooking.create({
+  const booking = await prisma.$transaction(async tx=>{
+    // Lock the two resources in a consistent order before checking conflicts.
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id=${manager.id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM job_applicants WHERE id=${applicant.id} FOR UPDATE`;
+    if(await tx.hiringScreenBooking.findFirst({where:{companyId:applicant.companyId,status:"SCHEDULED",OR:[
+      {applicantId:applicant.id},{managerUserId:manager.id,startAt:{lt:endAt},endAt:{gt:startAt}}
+    ]}}))return null;
+    const created = await tx.hiringScreenBooking.create({
     data: {
       companyId: applicant.companyId,
       applicantId: applicant.id,
@@ -142,6 +150,12 @@ export async function POST(request: NextRequest, { params }: Params) {
     },
   });
 
+    await tx.$executeRaw`INSERT INTO hiring_reminders(booking_id,applicant_consent) VALUES (${created.id},${body.sms===true})`;
+    return created;
+  });
+  if(!booking)return NextResponse.json({error:"This interview or time is already booked."},{status:409});
+  let syncIssue=false;
+  await addInterview(manager.id,startAt,endAt).catch(()=>{syncIssue=true});
   const whenLabel = startAt.toLocaleString("en-US", {
     weekday: "short",
     month: "short",
@@ -175,7 +189,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     companyId: applicant.companyId,
     type: AppNotificationType.HIRING_SCREEN_BOOKED,
     title: `Phone screen booked: ${applicant.name}`,
-    body: `${whenLabel} · ${applicant.jobTitle || applicant.jobSlug}`,
+    body: (syncIssue?"Google Calendar sync failed. ":"")+`${whenLabel} · ${applicant.jobTitle || applicant.jobSlug}`,
     href: `/hiring/applicants/${applicant.id}`,
     userIds: [manager.id],
   }).catch(() => {});
