@@ -6,7 +6,8 @@ import { notifyInboxBadgesChanged } from "@/contexts/InboxBadgesProvider";
 import { Send, AlertCircle, CheckCircle2, Copy, FileText, Mail, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
+type ThreadCall = { id: string; startedAt: string; direction: string; status: string;
+  employee?: {name:string} | null; transcript?: string | null; recordingPlaybackUrl?: string | null };
 import { AddContactInfoDialog } from "@/components/inbox/AddContactInfoDialog";
 import { BlockContactAction } from "@/components/inbox/BlockContactAction";
 import {
@@ -268,14 +269,26 @@ export function SmsMessagePane({
   }, [conversationId]);
 
   const thread = conversation?.id === conversationId ? conversation : null;
-  const threadMessages = thread ? messages : [];
+  const customerKey = scope === "customers" ? thread?.customer?.id : undefined;
+  const [history, setHistory] = useState<{key:string; calls:ThreadCall[]} | null>(null);
+  useEffect(() => {
+    if (!customerKey) return;
+    const controller = new AbortController();
+    fetch("/api/customers/" + encodeURIComponent(customerKey) + "/calls", { signal: controller.signal, cache: "no-store" })
+      .then(async res => res.ok ? res.json() : {calls:[]})
+      .then(data => { if (!controller.signal.aborted) setHistory({key:customerKey,calls:data.calls ?? []}); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [customerKey, conversationId]);
+  const threadMessages = [
+    ...(thread ? messages : []),
+    ...(history && history.key === customerKey ? history.calls.map(call => ({call, sentAt:call.startedAt})) : []),
+  ].sort((a,b) => Date.parse(a.sentAt) - Date.parse(b.sentAt));
   const loadedThreadId = thread?.id;
 
   useLayoutEffect(() => {
     if (!loadedThreadId) return;
-    const viewport = messageScrollRef.current?.querySelector<HTMLElement>(
-      "[data-radix-scroll-area-viewport]"
-    );
+    const viewport = messageScrollRef.current;
     const content = messageContentRef.current;
     if (!viewport || !content) return;
 
@@ -467,7 +480,7 @@ export function SmsMessagePane({
   }
 
   return (
-    <div className="flex h-full w-full min-w-0 flex-col">
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-y-auto">
       <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
         <div className="min-w-0">
           {thread?.customer?.name ? (
@@ -565,12 +578,22 @@ export function SmsMessagePane({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-hidden bg-muted/20">
-        <ScrollArea ref={messageScrollRef} className="h-full w-full">
+      <div className="min-h-32 flex-1 overflow-hidden bg-muted/20">
+        <div ref={messageScrollRef} role="region" tabIndex={0} aria-label="Conversation history" className="h-full w-full overflow-y-auto overscroll-contain">
           <div ref={messageContentRef} className="flex min-h-full flex-col p-4">
             {threadMessages.length > 0 ? (
               <div className="space-y-3">
                 {threadMessages.map((msg) => {
+                  if ("call" in msg) {
+                    const c = msg.call;
+                    return <details key={"call-" + c.id} className="mx-auto max-w-xl rounded-lg border bg-background p-3 text-sm">
+                      <summary className="cursor-pointer">{c.direction === "INBOUND" ? "Incoming" : "Outgoing"} call · {c.status.toLowerCase()} · {formatSmsMessageTime(c.startedAt)} {c.employee?.name}
+                        <span className="block text-xs text-muted-foreground">{[c.recordingPlaybackUrl && "Recording", c.transcript && "Transcript"].filter(Boolean).join(" · ") || "Call details"}</span></summary>
+                      <p className="my-2">{new Date(c.startedAt).toLocaleString()}</p>
+                      {c.recordingPlaybackUrl && <audio controls preload="none" className="w-full" src={c.recordingPlaybackUrl} />}
+                      <p className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words">{c.transcript || "Transcript unavailable"}</p>
+                    </details>;
+                  }
                   const estimateActivity = parseEstimateSentActivity(msg.deliveryStatus);
                   const pipelineEmailActivity = parsePipelineEmailActivity(msg.deliveryStatus);
                   const attribution =
@@ -736,7 +759,7 @@ export function SmsMessagePane({
               </div>
             )}
           </div>
-        </ScrollArea>
+        </div>
       </div>
 
       {!spam && <ComposeBar

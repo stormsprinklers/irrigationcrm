@@ -116,7 +116,7 @@ export function InboxChannelView({
   const showCompose = isComposing || Boolean(selectedId);
 
   return (
-    <div className="h-full w-full min-w-0">
+    <div className="h-full min-h-0 w-full min-w-0 overflow-y-auto">
       <InboxChannelLayout
         channel={ch}
         scope={sc}
@@ -137,7 +137,7 @@ export function InboxChannelView({
           clearInboxDeepLink();
         }}
         list={
-          <div className="flex h-full flex-col">
+          <div className="flex h-full min-h-0 flex-col">
             {teamScope === "customers" && (
               <Tabs value={smsFolder} onValueChange={(value) => {
                 setSmsFolder(value as "open" | "general" | "spam");

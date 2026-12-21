@@ -4,12 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
 import { useSession } from "next-auth/react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CustomerNameWithBadge } from "@/components/customers/CustomerNameWithBadge";
 import { DeleteInvoiceDialog } from "@/components/invoices/DeleteInvoiceDialog";
 import { InvoiceNotesDialog } from "@/components/invoices/InvoiceNotesDialog";
 import { InvoiceDetailsDialog } from "@/components/invoices/InvoiceDetailsDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { InvoiceReceiptDialog } from "@/components/invoices/InvoiceReceiptDialog";
 import { IssueRefundDialog } from "@/components/invoices/IssueRefundDialog";
 import { ContentArea } from "@/components/layout/ContentArea";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -53,10 +54,13 @@ export default function CustomerInvoicesPage() {
   const role = session?.user?.role ?? "TECH";
   const canView = canAccessInvoices(role);
   const canRefund = canIssueRefunds(role);
-  const [invoices, setInvoices] = useState<InvoiceRow[]>([]);
+  const openOnly = useSearchParams().get("status") === "open";
+  const [allInvoices, setInvoices] = useState<InvoiceRow[]>([]);
+  const invoices = openOnly ? allInvoices.filter(i => i.balanceDue > 0 && ["SENT","PARTIAL"].includes(i.status)) : allInvoices;
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [actingId, setActingId] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<InvoiceRow | null>(null);
   const [refundInvoice, setRefundInvoice] = useState<InvoiceRow | null>(null);
   const [deleteInvoice, setDeleteInvoice] = useState<InvoiceRow | null>(null);
   const [voidInvoice, setVoidInvoice] = useState<InvoiceRow | null>(null);
@@ -72,13 +76,13 @@ export default function CustomerInvoicesPage() {
   const load = useCallback(() => {
     if (!canView) return;
     setLoading(true);
-    const params = search ? `?search=${encodeURIComponent(search)}` : "";
+    const params = "?" + new URLSearchParams({ search, ...(openOnly ? {status:"open"} : {}) });
     fetch(`/api/invoices${params}`)
       .then((r) => r.json())
       .then((data) => setInvoices(data.invoices ?? []))
       .catch(() => toast.error("Failed to load invoices"))
       .finally(() => setLoading(false));
-  }, [search, canView]);
+  }, [search, canView, openOnly]);
 
   useEffect(() => {
     load();
@@ -171,7 +175,8 @@ export default function CustomerInvoicesPage() {
 
   return (
     <ContentArea>
-      <PageHeader breadcrumb={["Customers", "Invoices"]} title="Invoices" />
+      <PageHeader breadcrumb={["Customers", "Invoices"]} title={openOnly ? "Open invoices" : "Invoices"} />
+      <Link className="text-sm underline" href={openOnly ? "/customers/invoices" : "/customers/invoices?status=open"}>{openOnly ? "Show all invoices" : "Show open invoices"}</Link>
       <div className="mb-4">
         <Input
           placeholder="Search invoices"
@@ -306,7 +311,8 @@ export default function CustomerInvoicesPage() {
                       >
                         Copy link
                       </Button>
-                      {canRefund && invoice.amountPaid > 0 && invoice.status !== "REFUNDED" ? (
+                      {invoice.status === "PAID" && <Button variant="ghost" size="sm" onClick={() => setReceipt(invoice)}>Send receipt</Button>}
+                      {canRefund && invoice.status !== "VOID" && invoice.amountPaid > 0 && invoice.status !== "REFUNDED" ? (
                         <Button
                           variant="ghost"
                           size="sm"
@@ -333,6 +339,7 @@ export default function CustomerInvoicesPage() {
         </div>
       )}
       <InvoiceDetailsDialog invoiceId={viewInvoiceId} onClose={() => setViewInvoiceId(null)} />
+      {receipt && <InvoiceReceiptDialog invoiceId={receipt.id} invoiceNumber={receipt.invoiceNumber} onClose={() => setReceipt(null)} />}
       {refundInvoice ? (
         <IssueRefundDialog
           invoiceId={refundInvoice.id}

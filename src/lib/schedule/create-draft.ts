@@ -42,6 +42,7 @@ export async function createCallDraftVisit(fields?: {
 }
 
 export async function createDraftVisit(fields?: {
+  propertyId?: string | null;
   customerId?: string | null;
   callSessionId?: string | null;
   title?: string | null;
@@ -61,6 +62,7 @@ export async function createDraftVisit(fields?: {
       division: undefined,
       status: "UNSCHEDULED",
       customerId: fields?.customerId || undefined,
+      propertyId: fields?.propertyId || undefined,
       callSessionId: fields?.callSessionId || undefined,
     }),
   });

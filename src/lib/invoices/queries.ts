@@ -76,7 +76,7 @@ export function serializeInvoice(invoice: InvoicePayload): InvoiceDTO {
       refundedAt: p.refundedAt?.toISOString() ?? null,
     })),
     amountPaid,
-    balanceDue: Math.max(0, total - amountPaid),
+    balanceDue: ["VOID", "REFUNDED", "PAID"].includes(invoice.status) ? 0 : Math.max(0, Math.round((total - amountPaid) * 100) / 100),
   };
 }
 
@@ -118,7 +118,8 @@ export async function listInvoices(
   const where: Prisma.InvoiceWhereInput = { companyId };
 
   if (filters?.customerId) where.customerId = filters.customerId;
-  if (filters?.status) where.status = filters.status as Prisma.EnumInvoiceStatusFilter["equals"];
+  if (filters?.status === "open") where.status = {in:["SENT","PARTIAL"]};
+  else if (filters?.status) where.status = filters.status as Prisma.EnumInvoiceStatusFilter["equals"];
 
   if (filters?.search?.trim()) {
     const q = filters.search.trim();
@@ -135,7 +136,8 @@ export async function listInvoices(
     take: 500,
   });
 
-  return invoices.map(serializeInvoice);
+  const rows = invoices.map(serializeInvoice);
+  return filters?.status === "open" ? rows.filter(row => row.balanceDue > 0) : rows;
 }
 
 /** Open invoice AR: remaining balance on every non-paid, non-void invoice (including drafts). */

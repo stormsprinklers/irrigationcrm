@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { NextRequest } from "next/server";
+import { issueInvoiceRefund } from "../refund";
 import { GET, POST } from "@/app/api/invoices/[id]/receipt/route";
 import { signMobileAccessToken } from "@/lib/mobile-auth/tokens";
 import { prisma } from "@/lib/prisma";
@@ -113,4 +114,39 @@ test("staff must preview the current itemized receipt and can email that same PD
     content: pdf.toString("base64"),
   }]);
   assert.equal(audit.mock.callCount(), 1);
+  Object.assign(invoice.customer, {phone:"+12025550123"});
+  const textRequest = await request("GET");
+  textRequest.nextUrl.searchParams.set("channel","sms");
+  const textPreview = await GET(textRequest,params);
+  assert.equal(textPreview.status,200);
+  assert.notEqual(textPreview.headers.get("etag"),etag);
+  const message = await textPreview.text();
+  assert.match(message,/Lighting installation/);
+  assert.match(message,/Balance \$0\.00/);
+  assert.doesNotMatch(message,/https?:/);
+  const wrongChannel = await request("POST",etag);
+  wrongChannel.nextUrl.searchParams.set("channel","sms");
+  assert.equal((await POST(wrongChannel,params)).status,412);
+
+  Object.assign(invoice, {visitId:"job",createdAt:new Date(),updatedAt:new Date(),maintenanceBillingPeriods:[]});
+  Object.assign(invoice.payments[0],{id:"payment",refundedAt:null});
+  const args = {paymentId:"payment",amount:10,expectedAmount:65,reason:"   ",authorId:"staff"};
+  await assert.rejects(issueInvoiceRefund("company-a","invoice",args), /Explain/);
+  const discount = t.mock.fn(async (_data:object) => ({}));
+  const note = t.mock.fn(async (_data:object) => ({}));
+  const update = t.mock.fn(async (_data:object) => ({count:1}));
+  const tx = {
+    invoice:{updateMany:update}, payment:{ updateMany:async()=>({count:1}), findMany:async()=>[{amount:55}] },
+    discount:{create:discount},invoiceNote:{create:note},staffAuditLog:{create:audit},
+  };
+  stub(t,prisma,"$transaction",async (run:(client:typeof tx)=>Promise<void>)=>run(tx));
+  const refunded = await issueInvoiceRefund("company-a","invoice",{...args,reason:"internal referral note"});
+  assert.equal(refunded.receiptSent,true);
+  assert.match(JSON.stringify(discount.mock.calls[0].arguments),/"amount":10/);
+  assert.match(JSON.stringify(update.mock.calls[0].arguments),/"total":55/);
+  assert.match(JSON.stringify(note.mock.calls[0].arguments),/internal referral note/);
+  assert.equal(email.mock.callCount(),2);
+  const refundEmail = String(email.mock.calls[1].arguments[1].body);
+  assert.match(refundEmail,/Refund receipt/);
+  assert.doesNotMatch(refundEmail,/internal referral note/);
 });

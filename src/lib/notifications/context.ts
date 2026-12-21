@@ -160,11 +160,11 @@ export function buildNotificationContext(params: {
 
   const etaMinutes =
     params.etaSeconds != null ? String(Math.max(1, Math.round(params.etaSeconds / 60))) : "";
-  const etaTime = params.etaAt ? formatTimeInTimezone(params.etaAt, timezone) : "";
-  const technicianEta =
-    etaTime && etaMinutes
-      ? `${etaTime} (about ${etaMinutes} min)`
-      : etaTime || EN_ROUTE_ETA_FALLBACK;
+  const arrival = params.etaAt ?? (params.etaSeconds != null ? new Date(Date.now() + params.etaSeconds * 1000) : null);
+  const etaTime = arrival ? formatTimeInTimezone(arrival, timezone) : "";
+  const technicianEta = arrival
+    ? etaTime + "–" + formatTimeInTimezone(new Date(arrival.getTime() + 15 * 60000), timezone)
+    : EN_ROUTE_ETA_FALLBACK;
 
   const ctx: TemplateContext = {
     // snake_case (primary)

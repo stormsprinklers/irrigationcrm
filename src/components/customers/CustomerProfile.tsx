@@ -288,6 +288,7 @@ export function CustomerProfile({ customerId }: Props) {
   >([]);
   const [enrollments, setEnrollments] = useState<EnrollmentDTO[]>([]);
   const [enrollOpen, setEnrollOpen] = useState(false);
+  const [visitPropertyId, setVisitPropertyId] = useState("");
   const [creatingVisit, setCreatingVisit] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -477,7 +478,7 @@ export function CustomerProfile({ customerId }: Props) {
     router.replace(`/customers/${customer.id}`, { scroll: false });
   }, [startInEdit, customer, router]);
 
-  async function addVisit() {
+  async function addVisit(propertyId = visitPropertyId) {
     if (!customer || creatingVisit) return;
     if (customer.doNotService) {
       toast.error("This customer is marked DO NOT SERVICE and cannot be scheduled");
@@ -485,7 +486,13 @@ export function CustomerProfile({ customerId }: Props) {
     }
     setCreatingVisit(true);
     try {
-      const visit = await createDraftVisit({ customerId: customer.id });
+      const property = properties.find(p => p.id === propertyId) ??
+        (properties.length === 1 ? properties[0] : undefined);
+      if (properties.length > 1 && !property) {
+        toast.error("Select a service property for this visit.");
+        return;
+      }
+      const visit = await createDraftVisit({ customerId: customer.id, propertyId: property?.id });
       router.push(`/visits/${visit.id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create visit");
@@ -1382,6 +1389,10 @@ export function CustomerProfile({ customerId }: Props) {
                           </div>
                         ) : null}
                       </details>
+                      <Button type="button" variant="outline" size="sm" className="mb-3 ml-3"
+                        onClick={() => void addVisit(property.id)} disabled={creatingVisit}>
+                        <Plus className="h-4 w-4" /> Add visit here
+                      </Button>
 
                       {canManageProperties ? (
                         <div className="absolute right-2 top-2 flex items-center gap-1">
@@ -1436,8 +1447,17 @@ export function CustomerProfile({ customerId }: Props) {
         </TabsContent>
 
         <TabsContent value="visits" className="space-y-4">
-          <div className="flex justify-end">
-            <Button type="button" onClick={() => void addVisit()} disabled={creatingVisit}>
+          <div className="flex flex-wrap justify-end gap-2">
+            {properties.length > 1 && (
+              <select aria-label="Service property" className="max-w-full rounded-md border bg-background px-3 py-2 text-sm"
+                value={visitPropertyId} onChange={e => setVisitPropertyId(e.target.value)}>
+                <option value="">Choose a service property</option>
+                {properties.map(p => <option key={p.id} value={p.id}>
+                  {[p.name, p.address, p.city, p.zip].filter(Boolean).join(" · ")}
+                </option>)}
+              </select>
+            )}
+            <Button type="button" onClick={() => void addVisit()} disabled={creatingVisit || (properties.length > 1 && !visitPropertyId)}>
               <Plus className="h-4 w-4" />
               {creatingVisit ? "Creating…" : "Add visit"}
             </Button>
@@ -1465,6 +1485,9 @@ export function CustomerProfile({ customerId }: Props) {
                         visit.assignedUser?.name,
                         visit.crew?.name,
                       ].filter(Boolean);
+                      const retainedOnVoid = invoices.some(invoice =>
+                        invoice.visit?.id === visit.id && invoice.status === "VOID" && (invoice.amountPaid ?? 0) > 0
+                      );
                       const visitPayments = invoices.filter(
                         (invoice) =>
                           invoice.visit?.id === visit.id &&
@@ -1496,7 +1519,7 @@ export function CustomerProfile({ customerId }: Props) {
                           {visit.total != null ? formatCurrency(visit.total) : "—"}
                         </TableCell>
                         <TableCell>
-                          {depositPaid > 0 ? (
+                          {retainedOnVoid ? <span className="text-amber-800">Review payments on void invoice</span> : depositPaid > 0 ? (
                             <div className="space-y-0.5 text-sm">
                               <p className="font-medium text-blue-700">
                                 Deposit {formatCurrency(depositPaid)} paid

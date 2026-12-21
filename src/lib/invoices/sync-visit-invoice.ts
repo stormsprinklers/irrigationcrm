@@ -19,6 +19,12 @@ export type SyncVisitInvoiceResult =
     }
   | { ok: false; error: string; status: number };
 
+const reviewRequired = { ok: false, status: 409, error: "A void invoice still has payments. Reconcile them before billing this visit again." } as const;
+
+function hasRetainedVoid(invoice: { status: string; payments: {amount: unknown; refundedAt: Date | null}[] }) {
+  return invoice.status === "VOID" && invoice.payments.some(p => !p.refundedAt && Number(p.amount) > 0);
+}
+
 function isApprovalPaymentInvoice(invoiceNumber: string) {
   return invoiceNumber.includes("-DEP-") || invoiceNumber.includes("-PAY-");
 }
@@ -33,7 +39,6 @@ export async function getVisitInvoiceAvailability(params: {
       lineItems: true,
       discounts: true,
       invoices: {
-        where: { status: { not: "VOID" } },
         select: {
           status: true,
           total: true,
@@ -51,6 +56,7 @@ export async function getVisitInvoiceAvailability(params: {
   const subtotal = sumLineItems(visit.lineItems);
   const discountTotal = sumDiscounts(subtotal, visit.discounts);
   const visitTotal = computeTotals(subtotal, discountTotal).total;
+  if (visit.invoices.some(hasRetainedVoid)) return reviewRequired;
   const paid = visit.invoices.reduce(
     (invoiceSum, invoice) => {
       const recorded = invoice.payments.reduce(
@@ -112,6 +118,7 @@ export async function syncVisitInvoice(params: {
     include: { payments: true },
   });
 
+  if (visitInvoices.some(hasRetainedVoid)) return reviewRequired;
   const paidAmount = (inv: (typeof visitInvoices)[number]) => {
     const recorded = inv.payments.reduce((sum, payment) => {
       if (payment.refundedAt) return sum;

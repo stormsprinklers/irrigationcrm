@@ -1,3 +1,4 @@
+import { approvalLocked } from "@/lib/estimates/approval-option";
 import { NextRequest, NextResponse } from "next/server";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import {
@@ -35,6 +36,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       where: { id, companyId: user.companyId },
     });
     if (!estimate) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (approvalLocked(estimate)) return badRequestResponse("Signed or approved estimates cannot add or remove options.");
 
     const body = await request.json().catch(() => ({}));
     const mode = body.mode === "duplicate" ? "duplicate" : "fresh";
@@ -81,6 +83,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       where: { id: optionId, estimateId: id },
     });
     if (!option) return NextResponse.json({ error: "Option not found" }, { status: 404 });
+
+    if ((body.select === true || body.declined !== undefined) && approvalLocked(estimate)) {
+      return badRequestResponse("This estimate already has a recorded decision. Reload before continuing.");
+    }
 
     if (body.label !== undefined) {
       await prisma.estimateOption.update({
@@ -129,10 +135,12 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     }
 
     if (body.select === true) {
-      await prisma.estimate.update({
-        where: { id },
+      const changed = await prisma.estimate.updateMany({
+        where: { id, companyId: user.companyId, signedAt: null, approvedAt: null, signatureBlobUrl: null,
+          status: { notIn: ["APPROVED", "CONVERTED"] } },
         data: { selectedOptionId: optionId },
       });
+      if (!changed.count) return badRequestResponse("Approval changed. Reload the estimate.");
       await recalculateEstimateTotals(id);
     }
 
@@ -151,6 +159,7 @@ export async function DELETE(request: NextRequest, { params }: Params) {
       where: { id, companyId: user.companyId },
     });
     if (!estimate) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (approvalLocked(estimate)) return badRequestResponse("Signed or approved estimates cannot add or remove options.");
 
     const optionId = request.nextUrl.searchParams.get("optionId");
     if (!optionId) return badRequestResponse("optionId is required");

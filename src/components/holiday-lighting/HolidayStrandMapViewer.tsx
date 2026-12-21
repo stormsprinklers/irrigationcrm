@@ -116,7 +116,7 @@ export function HolidayStrandMapViewer({
 
   if (!map.features.length) {
     return (
-      <p className="text-sm text-muted-foreground">No strand placements on this quote.</p>
+      <p className="text-sm text-muted-foreground">No route was drawn. Refer to saved footage and the lighting preview where available.</p>
     );
   }
   const hasGeometry = map.features.some((feature) => feature.paths.some((path) => path.length >= 2) || feature.placement);
@@ -128,7 +128,7 @@ export function HolidayStrandMapViewer({
           <div ref={mapElement} className="h-[360px] w-full" role="img" aria-label="Satellite view of holiday lighting strands" />
           {!mapReady && !mapError ? <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/70 text-sm text-muted-foreground">Loading satellite map…</div> : null}
           {mapError ? <div className="absolute inset-0 flex items-center justify-center bg-background p-4 text-center text-sm text-destructive">{mapError}</div> : null}
-        </> : <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">No map geometry</div>}
+        </> : <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">No route was drawn. Use the saved measurements and preview where available.</div>}
       </div>
 
       {showLegend ? <ul className="mt-3 space-y-2">

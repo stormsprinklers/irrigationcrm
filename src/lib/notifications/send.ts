@@ -182,7 +182,7 @@ export async function sendOperationalNotification(params: {
   if (!company) return result;
 
   const manualPaidReceipt =
-    params.event === "INVOICE_PAID_RECEIPT" && options.explicitChannelSend && options.emailOnly;
+    params.event === "INVOICE_PAID_RECEIPT" && options.explicitChannelSend && (options.emailOnly || options.smsOnly);
   if (!manualPaidReceipt && !(await isEventEnabled(company, params.event))) {
     result.skipped.push(`${params.event} notifications disabled`);
     return result;
@@ -220,7 +220,8 @@ export async function sendOperationalNotification(params: {
     const template = DEFAULT_TEMPLATES.find(
       (item) => item.event === params.event && item.channel === Channel.EMAIL
     );
-    if (template) rules = [{ template }];
+    if (options.smsOnly && options.customMessage) rules = [{ template: { channel: Channel.SMS, body: options.customMessage } }];
+    else if (template) rules = [{ template }];
   }
   if (rules.length === 0) return result;
 
@@ -290,6 +291,10 @@ export async function sendOperationalNotification(params: {
     );
 
     let body = options.customMessage ?? renderTemplate(rule.template.body, renderContext);
+    if (params.event === "VISIT_EN_ROUTE" && rule.template.channel === Channel.SMS &&
+        renderContext.technician_eta && !body.includes(String(renderContext.technician_eta))) {
+      body += "\n" + renderContext.technician_eta;
+    }
     body = injectTrackedUrlsInText(body, urlMap);
     const fullText = options.textAppend
       ? `${body}\n\n${injectTrackedUrlsInText(options.textAppend, urlMap)}`

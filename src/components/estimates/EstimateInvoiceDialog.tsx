@@ -345,6 +345,7 @@ export function EstimateInvoiceDialog({
                 Amount now
               </p>
               <p className="mt-1 text-3xl font-semibold text-foreground">{money(invoiceAmount)}</p>
+              <p className="text-sm">Remaining if paid in full {money(Math.max(0, availability.remainingBalance - invoiceAmount))}</p>
               {amountError ? <p className="mt-2 text-sm text-destructive">{amountError}</p> : null}
             </div>
 

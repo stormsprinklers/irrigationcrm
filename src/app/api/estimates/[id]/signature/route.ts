@@ -1,3 +1,4 @@
+import { approvalLocked } from "@/lib/estimates/approval-option";
 import { after, NextRequest, NextResponse } from "next/server";
 import { EstimateStatus } from "@prisma/client";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -22,8 +23,12 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     const body = await request.json();
     const signature = body.signature as string | undefined;
-    const selectedOptionId =
-      typeof body.selectedOptionId === "string" ? body.selectedOptionId : null;
+    if (approvalLocked(estimate)) return badRequestResponse("An approval is already recorded.");
+    const selectedOptionId = typeof body.selectedOptionId === "string" ? body.selectedOptionId :
+      estimate.options.length === 1 ? estimate.options[0].id : null;
+    if ((estimate.options.length || selectedOptionId) && !estimate.options.some(o => o.id === selectedOptionId)) {
+      return badRequestResponse("Choose a valid estimate option before signing.");
+    }
     if (!signature?.startsWith("data:image/")) {
       return badRequestResponse("signature must be a base64 data URL");
     }

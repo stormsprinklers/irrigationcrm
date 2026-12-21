@@ -10,6 +10,24 @@ import { nextInvoiceNumber } from "@/lib/visits/queries";
 import { computeTotals, sumDiscounts, sumLineItems, toNumber } from "@/lib/visits/totals";
 import { createPublicCapability } from "@/lib/security/public-capability";
 
+const review = { ok: false, status: 409, error: "Review refunds or retained payments before rebilling. For converted estimates, bill from the visit." } as const;
+
+async function needsVisitReview(companyId: string, visitId: string | null, estimateId: string) {
+  return Boolean(await prisma.invoice.findFirst({
+    where: {
+      companyId,
+      AND: [
+        { OR: [{ estimateId }, ...(visitId ? [{ visitId }] : [])] },
+        { OR: [
+          { status: "VOID", payments: { some: { refundedAt: null, amount: { gt: 0 } } } },
+          { notes: { some: { automated: true, body: { startsWith: "Refund $", contains: "Invoice total $" } } } },
+        ] },
+      ],
+    },
+    select: { id: true },
+  }));
+}
+
 const OPEN_INVOICE_STATUSES = [
   InvoiceStatus.DRAFT,
   InvoiceStatus.SENT,
@@ -34,6 +52,7 @@ export async function getEstimateInvoiceAvailability(params: {
       ],
     },
     select: {
+      visitId: true,
       total: true,
       invoices: {
         select: {
@@ -46,6 +65,7 @@ export async function getEstimateInvoiceAvailability(params: {
     return { ok: false as const, error: "Signed or approved estimate not found", status: 404 };
   }
 
+  if (await needsVisitReview(params.companyId, estimate.visitId, params.estimateId)) return review;
   const estimateTotal = toNumber(estimate.total);
   const paid = estimate.invoices.reduce(
     (invoiceSum, invoice) =>
@@ -98,6 +118,7 @@ export async function syncEstimateInvoice(params: {
     return { ok: false as const, error: "Signed or approved estimate not found", status: 404 };
   }
 
+  if (await needsVisitReview(params.companyId, estimate.visitId, params.estimateId)) return review;
   const optionId = estimate.selectedOptionId ?? estimate.options[0]?.id ?? null;
   const selectedItems = optionId
     ? estimate.lineItems.filter((item) => item.optionId === optionId || !item.optionId)

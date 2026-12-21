@@ -161,11 +161,12 @@ export function ScheduleView({
   const fieldRole = isFieldRole(session?.user?.role ?? "");
   const inboxBadges = useInboxBadges();
   const timeOffPending = fieldRole ? 0 : inboxBadges?.timeOffPending ?? 0;
-  const requestedDate = initialDate ?? searchParams.get("date");
+  const [restored, setRestored] = useState(false);
+  const requestedDate = initialDate ?? (embedded ? null : searchParams.get("date"));
   const initialAnchor = requestedDate
     ? scheduleDateFromParam(requestedDate)
     : instantToLocalWallDate(new Date(), companyTimezone);
-  const initialViewMode = initialDate ? "day" : scheduleViewFromParam(searchParams.get("view"));
+  const initialViewMode = initialDate ? "day" : embedded ? "week" : scheduleViewFromParam(searchParams.get("view"));
   const [viewMode, setViewMode] = useState<ScheduleViewMode>(initialViewMode);
   const [weekStart, setWeekStart] = useState(() => startOfWeek(initialAnchor, { weekStartsOn: 0 }));
   const [monthStart, setMonthStart] = useState(() => startOfMonth(initialAnchor));
@@ -248,12 +249,31 @@ export function ScheduleView({
 
   useEffect(() => {
     if (embedded) return;
+    if (!restored) {
+      setRestored(true);
+      if (!requestedDate && !searchParams.has("view")) {
+        try {
+          const saved = new URLSearchParams(sessionStorage.getItem("radar.schedule") ?? "");
+          if (saved.has("date")) {
+            const anchor = scheduleDateFromParam(saved.get("date"));
+            setWeekStart(startOfWeek(anchor, {weekStartsOn:0}));
+            setFocusDay(startOfDay(anchor));
+            setMonthStart(startOfMonth(anchor));
+            setViewMode(scheduleViewFromParam(saved.get("view")));
+          }
+        } catch { /* Storage may be disabled. */ }
+      }
+      return;
+    }
+    try {
+      sessionStorage.setItem("radar.schedule", new URLSearchParams({view:viewMode,date:format(rangeStart,"yyyy-MM-dd")}).toString());
+    } catch { /* The URL still preserves the selected date. */ }
     const currentView = searchParams.get("view");
     const currentDate = searchParams.get("date");
     const nextDate = format(rangeStart, "yyyy-MM-dd");
     if (currentView === viewMode && currentDate === nextDate) return;
     router.replace(scheduleReturnTo, { scroll: false });
-  }, [embedded, rangeStart, router, scheduleReturnTo, searchParams, viewMode]);
+  }, [embedded, requestedDate, restored, rangeStart, router, scheduleReturnTo, searchParams, viewMode]);
 
   const periodLabel = useMemo(() => {
     if (viewMode === "day") return format(focusDay, "EEEE, MMMM d, yyyy");

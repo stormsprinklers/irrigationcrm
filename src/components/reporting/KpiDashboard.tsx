@@ -1,6 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, Suspense } from "react";
+import { canAccessInvoices } from "@/lib/invoices/permissions";
+import { useSession } from "next-auth/react";
+import dynamic from "next/dynamic";
+const WeeklyCalendar = dynamic(() => import("@/components/schedule/ScheduleView").then(m => m.ScheduleView), {ssr:false});
 import { GitBranch, Wrench, Headphones, UsersRound, TrendingUp } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -201,6 +205,12 @@ export function KpiDashboard({
       : PRESET_RANGE_LABELS[rangeInput.preset]);
 
   const isHome = variant === "home";
+  const {data:session} = useSession();
+  const key = session?.user?.id ? "radar.dashboard.week." + session.user.id : "";
+  const [weekly,setWeekly] = useState(false);
+  useEffect(() => {
+    try { setWeekly(Boolean(key && localStorage.getItem(key) === "yes")); } catch { setWeekly(false); }
+  },[key]);
 
   return (
     <ContentArea className="max-w-[1400px]">
@@ -208,6 +218,9 @@ export function KpiDashboard({
         title={isHome ? "Dashboard" : "KPI Dashboard"}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {isHome && canAccessInvoices(session?.user?.role ?? "") && <Button asChild variant="outline">
+              <Link href="/customers/invoices?status=open">Open invoices</Link>
+            </Button>}
             {isHome ? (
               <Button asChild>
                 <Link href="/customers/pipeline">
@@ -227,6 +240,17 @@ export function KpiDashboard({
         }
       />
 
+      {isHome && key && <div className="mb-6">
+        <details className="mb-3 text-sm"><summary className="cursor-pointer font-medium">Customize dashboard</summary>
+          <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={weekly} onChange={e => {
+            setWeekly(e.target.checked);
+            try { localStorage.setItem(key,e.target.checked ? "yes":"no"); } catch { /* This session only. */ }
+          }} /> Show weekly schedule on this device</label>
+        </details>
+        {weekly && <section aria-label="Weekly schedule" className="h-[65dvh] min-h-[420px] overflow-hidden rounded-xl border">
+          <Suspense fallback={<p>Loading week…</p>}><WeeklyCalendar embedded /></Suspense>
+        </section>}
+      </div>}
       {isHome ? (
         <>
           <div className="mb-8">

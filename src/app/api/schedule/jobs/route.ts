@@ -124,14 +124,14 @@ export async function POST(request: NextRequest) {
     const nextStatus =
       body.status === VisitStatus.UNSCHEDULED ? VisitStatus.UNSCHEDULED : VisitStatus.SCHEDULED;
 
-    let zipForArea = zip ? String(zip) : null;
-    if (propertyId) {
-      const property = await prisma.customerProperty.findFirst({
-        where: { id: String(propertyId), companyId: user.companyId },
-        select: { zip: true },
-      });
-      if (property?.zip) zipForArea = property.zip;
+    const property = propertyId ? await prisma.customerProperty.findFirst({
+      where: { id: String(propertyId), companyId: user.companyId },
+      select: { customerId: true, address: true, city: true, state: true, zip: true },
+    }) : null;
+    if (propertyId && (!property || property.customerId !== customerId)) {
+      return badRequestResponse("Select a property belonging to this customer.");
     }
+    const zipForArea = property?.zip ?? (zip ? String(zip) : null);
 
     // Service area is derived from the job/property zip when possible — never required.
     let resolvedServiceAreaId: string | null = null;
@@ -200,10 +200,10 @@ export async function POST(request: NextRequest) {
         propertyId: propertyId ?? null,
         tags: visitTags,
         isCallback,
-        address: address ?? null,
-        city: city ?? null,
-        state: state ?? null,
-        zip: zip ?? null,
+        address: property?.address ?? address ?? null,
+        city: property?.city ?? city ?? null,
+        state: property?.state ?? state ?? null,
+        zip: property?.zip ?? zip ?? null,
         status: nextStatus,
         callSessionId: callSessionId ?? null,
       },

@@ -156,7 +156,7 @@ export function buildHolidayStrandMap(params: {
 
   for (const segment of measurements.segments) {
     if (groupedIds.has(segment.id)) continue;
-    if (!segment.path.length) continue;
+    if (!segment.path.length && !(billedSegmentLengthFt(segment) > 0)) continue;
     allPoints.push(...segment.path);
     const lengthFt = billedSegmentLengthFt(segment);
     const styleKey = segment.lightStyleKey ?? selections.defaultLightStyleKey;
@@ -165,7 +165,7 @@ export function buildHolidayStrandMap(params: {
       id: segment.id,
       label: segment.label,
       color: holidayStrandColorAt(colorIndex++),
-      paths: [segment.path],
+      paths: segment.path.length ? [segment.path] : [],
       lengthFt,
       lengthFtWithMargin: lengthWithMargin(lengthFt, marginPct),
       lightStyleKey: styleKey,

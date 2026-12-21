@@ -1,3 +1,4 @@
+import { approvedOption } from "@/lib/estimates/approval-option";
 import { holidayVisitPlan } from "@/lib/holiday-lighting/visit-plan";
 import { isHolidayLightingCompany } from "@/lib/company/industry";
 import { NextRequest, NextResponse } from "next/server";
@@ -113,11 +114,11 @@ export async function POST(request: NextRequest, { params }: Params) {
     });
     if (!estimate) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    if (!estimate.signatureBlobUrl && estimate.status !== "APPROVED") {
-      return badRequestResponse("Estimate must be approved with a signature first");
-    }
     if (estimate.status === "CONVERTED") {
       return badRequestResponse("This estimate was already converted to a visit");
+    }
+    if (estimate.status !== "APPROVED" && !(estimate.status === "SENT" && estimate.signatureBlobUrl)) {
+      return badRequestResponse("Estimate must be approved with a signature first");
     }
 
     const body = await request.json();
@@ -150,10 +151,10 @@ export async function POST(request: NextRequest, { params }: Params) {
       }
     }
 
-    const optionId =
-      (typeof body.optionId === "string" && body.optionId) ||
-      estimate.selectedOptionId ||
-      estimate.options[0]?.id;
+    const optionId = approvedOption(estimate);
+    if (optionId === undefined || (body.optionId != null && body.optionId !== optionId)) {
+      return badRequestResponse("Only the approved option can be scheduled. Verify the signed estimate.");
+    }
 
     const lineItems = optionId
       ? estimate.lineItems.filter((item) => item.optionId === optionId || !item.optionId)

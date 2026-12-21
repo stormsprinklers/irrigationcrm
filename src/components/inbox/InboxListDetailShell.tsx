@@ -55,7 +55,7 @@ export function InboxListDetailShell({
   return (
     <div
       className={cn(
-        "relative flex h-full w-full min-w-0 flex-col overflow-hidden md:flex-row",
+        "relative flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden md:flex-row",
         className
       )}
     >

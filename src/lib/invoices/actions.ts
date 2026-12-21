@@ -14,11 +14,12 @@ export async function voidInvoice(companyId: string, invoiceId: string) {
     return { error: "Refunded invoices cannot be voided", status: 400 as const };
   }
 
-  await prisma.invoice.update({
-    where: { id: invoice.id },
+  const result = await prisma.invoice.updateMany({
+    where: { id: invoice.id, status: invoice.status, payments: { none: { refundedAt: null, amount: { gt: 0 } } } },
     data: { status: InvoiceStatus.VOID },
   });
 
+  if (!result.count) return { error: "Review retained payments or recent changes before voiding this invoice.", status: 409 as const };
   const updated = await getInvoiceForCompany(companyId, invoice.id);
   return { invoice: updated };
 }

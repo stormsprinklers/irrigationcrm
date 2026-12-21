@@ -47,6 +47,7 @@ export function IssueRefundDialog({
   useEffect(() => {
     if (!open) return;
 
+    setReason("");
     setLoading(true);
     fetch(`/api/invoices/${invoiceId}`)
       .then((r) => r.json())
@@ -110,7 +111,7 @@ export function IssueRefundDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           paymentId,
-          amount: refundAmount,
+          amount: refundAmount, expectedAmount: maxRefund,
           reason: reason.trim() || undefined,
         }),
       });
@@ -120,6 +121,7 @@ export function IssueRefundDialog({
         return;
       }
 
+      if (!data.receiptSent) toast.warning("Refund recorded. Receipt was not emailed. Check the customer email and delivery settings. Do not refund again.");
       toast.success(`Refunded ${formatCurrency(data.refundAmount ?? refundAmount)} to ${customerName}`);
       onRefunded?.(data.invoice ?? data);
       onClose();
@@ -215,11 +217,12 @@ export function IssueRefundDialog({
             </div>
 
             <div className="space-y-1">
+              <p className="text-sm">This refund adds an equal discount. A receipt will be emailed to the customer.</p>
               <label className="text-sm font-medium" htmlFor="refund-reason">
-                Reason (optional)
+                Reason for discount (required, staff only)
               </label>
               <Input
-                id="refund-reason"
+                id="refund-reason" required maxLength={500}
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="e.g. Service not completed"
@@ -238,7 +241,7 @@ export function IssueRefundDialog({
             )}
 
             <div className="flex gap-2 pt-1">
-              <Button type="submit" variant="destructive" disabled={submitting}>
+              <Button type="submit" variant="destructive" disabled={submitting || !reason.trim()}>
                 {submitting ? "Processing..." : "Issue refund"}
               </Button>
               <Button type="button" variant="outline" onClick={onClose}>

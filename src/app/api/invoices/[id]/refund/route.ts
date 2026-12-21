@@ -15,10 +15,15 @@ export async function POST(request: NextRequest, { params }: Params) {
     const { id } = await params;
     const body = await request.json().catch(() => ({}));
 
+    if (!body?.paymentId || !Number.isFinite(body.amount) || !Number.isFinite(body.expectedAmount) ||
+        typeof body.reason !== "string" || !body.reason.trim() || body.reason.length > 500) {
+      throw new RefundError("Select a payment and enter a reason for the discount.");
+    }
     const result = await issueInvoiceRefund(user.companyId, id, {
+      authorId: user.id, expectedAmount: body.expectedAmount,
       paymentId: body.paymentId as string | undefined,
-      amount: body.amount != null ? Number(body.amount) : undefined,
-      reason: body.reason as string | undefined,
+      amount: body.amount,
+      reason: body.reason.trim(),
     });
 
     return NextResponse.json(result);

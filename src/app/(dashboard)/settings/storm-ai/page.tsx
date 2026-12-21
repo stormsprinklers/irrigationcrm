@@ -77,9 +77,9 @@ export default function StormAiGeneralPage() {
           href="/settings/storm-ai/action-log"
           className="rounded-lg border border-border bg-card p-6 transition-colors hover:bg-muted/40 sm:col-span-2"
         >
-          <h3 className="text-lg font-semibold">Action log</h3>
+          <h3 className="text-lg font-semibold">Staff activity</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            See who requested changes, when they made each request and how it was handled.
+            Review staff changes and Storm AI requests, including who made them, when and what happened.
           </p>
         </Link>
         <Link

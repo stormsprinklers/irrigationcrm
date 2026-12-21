@@ -16,7 +16,8 @@ type Preview = { url: string; etag: string; recipient: string };
 
 export function InvoiceReceiptDialog({ invoiceId, invoiceNumber, onClose }: Props) {
   const titleId = useId();
-  const endpoint = `/api/invoices/${encodeURIComponent(invoiceId)}/receipt`;
+  const [sms, setSms] = useState(false);
+  const endpoint = `/api/invoices/${encodeURIComponent(invoiceId)}/receipt?channel=${sms ? "sms" : "email"}`;
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [previewOpened, setPreviewOpened] = useState(false);
@@ -75,13 +76,13 @@ export function InvoiceReceiptDialog({ invoiceId, invoiceNumber, onClose }: Prop
           setPreview(null);
           setPreviewOpened(false);
         }
-        setError(data.error ?? "Could not email the receipt");
+        setError(data.error ?? "Could not send the receipt");
         return;
       }
-      toast.success(`Receipt emailed to ${preview.recipient}`);
+      toast.success(`Receipt sent to ${preview.recipient}`);
       onClose();
     } catch {
-      setError("Could not email the receipt");
+      setError("Could not send the receipt");
     } finally {
       setSending(false);
     }
@@ -101,17 +102,21 @@ export function InvoiceReceiptDialog({ invoiceId, invoiceNumber, onClose }: Prop
           role="dialog"
           aria-modal="true"
           aria-labelledby={titleId}
-          className="relative z-10 w-full max-w-lg space-y-4 rounded-lg border border-border bg-white p-5 shadow-lg"
+          className="relative z-10 max-h-[90dvh] overflow-y-auto w-full max-w-lg space-y-4 rounded-lg border border-border bg-white p-5 shadow-lg"
         >
           <h2 id={titleId} className="text-lg font-semibold">Receipt for invoice {invoiceNumber}</h2>
+          <div className="flex gap-2">{[false,true].map(text => <Button key={String(text)} disabled={sending}
+            variant={sms === text ? "default" : "outline"} aria-pressed={sms === text}
+            onClick={() => { if (text !== sms) { setPreview(null); setError(null); setPreviewOpened(false); setSms(text); } }}>
+            {text ? "Itemized text" : "PDF by email"}</Button>)}</div>
           {preview ? (
             <>
               <p className="break-words text-sm text-muted-foreground">
-                Review the itemized PDF, then email it to <strong>{preview.recipient}</strong>.
+                Review the {sms ? "text message" : "itemized PDF"}, then {sms ? "text the itemized details to" : "email it to"} <strong>{preview.recipient}</strong>.
               </p>
               <Button variant="outline" asChild>
                 <a href={preview.url} target="_blank" rel="noopener noreferrer" onClick={() => setPreviewOpened(true)}>
-                  Preview receipt PDF <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  {sms ? "Preview text message" : "Preview receipt PDF"} <ExternalLink className="h-4 w-4" aria-hidden="true" />
                 </a>
               </Button>
             </>

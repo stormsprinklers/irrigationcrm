@@ -110,7 +110,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
           });
         }
       }
-      return tx.visit.update({
+      const saved = await tx.visit.update({
         where: { id },
         data: {
         ...(body.title !== undefined ? { title: String(body.title) } : {}),
@@ -134,6 +134,14 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         },
         include: jobInclude,
       });
+      const snapshot = (v: typeof existing) => ({ title: v.title, startAt:v.startAt.toISOString(),
+        endAt:v.endAt.toISOString(), status:v.status, assignedUserId:v.assignedUserId, crewId:v.crewId });
+      await tx.staffAuditLog.create({data:{companyId:user.companyId,actorId:user.id,entityType:"Visit",entityId:id,
+        visitId:id,customerId:saved.customerId, action:saved.status === "CANCELLED" ? "cancel" :
+        saved.startAt.getTime() !== existing.startAt.getTime() || saved.endAt.getTime() !== existing.endAt.getTime()
+        ? "reschedule" : assignmentChanged ? "assign" : "update",
+        before:snapshot(existing),after:snapshot(saved)}});
+      return saved;
     });
 
     await clearNeedsSchedulingForVisit(id);
@@ -169,7 +177,11 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
     const existing = await prisma.visit.findFirst({ where: { id, companyId: user.companyId } });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-    await prisma.visit.update({ where: { id }, data: { status: VisitStatus.CANCELLED } });
+    await prisma.$transaction([
+      prisma.visit.update({ where: { id }, data: { status: VisitStatus.CANCELLED } }),
+      prisma.staffAuditLog.create({data:{ companyId:user.companyId, actorId:user.id, entityType:"Visit",entityId:id,
+        visitId:id,customerId:existing.customerId,action:"cancel",before:{status:existing.status},after:{status:"CANCELLED",title:existing.title} }})
+    ]);
     if (existing.customerId) {
       void onVisitCancelled(id, user.companyId).catch(() => {});
     }

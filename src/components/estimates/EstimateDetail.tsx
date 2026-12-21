@@ -1,5 +1,6 @@
 "use client";
 
+import { approvalLocked, approvedOption } from "@/lib/estimates/approval-option";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -567,6 +568,12 @@ export function EstimateDetail({ estimateId }: Props) {
   const optionDiscounts = estimate.discounts.filter(
     (d) => !activeOption || d.optionId === activeOption.id || !d.optionId
   );
+  const locked = approvalLocked(estimate);
+  const recordedId = approvedOption(estimate);
+  const recordedOption = estimate.options.find(o => o.id === recordedId);
+  const viewingOther = locked && recordedId !== (activeOption?.id ?? null);
+  const scheduleAllowed = !viewingOther && (estimate.status === "APPROVED" ||
+    (estimate.status === "SENT" && Boolean(estimate.signedAt)));
   const optionSubtotal = activeOption?.subtotal ?? estimate.subtotal;
   const optionDiscountTotal = activeOption?.discountTotal ?? estimate.discountTotal;
   const optionTotal = activeOption?.total ?? estimate.total;
@@ -587,6 +594,7 @@ export function EstimateDetail({ estimateId }: Props) {
 
   async function selectOption(optionId: string) {
     setActiveOptionId(optionId);
+    if (locked) return;
     const res = await fetch(`/api/estimates/${estimateId}/options`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -657,7 +665,7 @@ export function EstimateDetail({ estimateId }: Props) {
               {activeOption?.displayNumber ?? estimate.estimateNumber ?? "Estimate"}
             </h1>
             <Badge variant="outline">
-              {estimate.status === "SENT" && estimate.signedAt
+              {viewingOther ? "NOT APPROVED" : estimate.status === "SENT" && estimate.signedAt
                 ? "AWAITING PAYMENT / CARD"
                 : estimate.status}
             </Badge>
@@ -710,7 +718,7 @@ export function EstimateDetail({ estimateId }: Props) {
             onClick={() => {
               void persistActiveOptionFields().then(() => setPresentOpen(true));
             }}
-            disabled={saving}
+            disabled={saving || locked}
           >
             <Presentation className="h-4 w-4" />
             Present
@@ -734,7 +742,7 @@ export function EstimateDetail({ estimateId }: Props) {
               Send financing link
             </Button>
           ) : null}
-          {estimate.status === "APPROVED" ? (
+          {!viewingOther && estimate.status === "APPROVED" ? (
             <Button
               variant="default"
               size="sm"
@@ -744,8 +752,7 @@ export function EstimateDetail({ estimateId }: Props) {
               Complete Today
             </Button>
           ) : null}
-          {estimate.status === "APPROVED" ||
-          (estimate.status === "SENT" && Boolean(estimate.signedAt)) ? (
+          {scheduleAllowed ? (
             <Button
               variant="outline"
               size="sm"
@@ -755,9 +762,7 @@ export function EstimateDetail({ estimateId }: Props) {
               Schedule Visit
             </Button>
           ) : null}
-          {estimate.status === "APPROVED" ||
-          estimate.status === "CONVERTED" ||
-          (estimate.status === "SENT" && Boolean(estimate.signedAt)) ? (
+          {!viewingOther && (scheduleAllowed || estimate.status === "CONVERTED") ? (
             <Button
               variant="outline"
               size="sm"
@@ -789,7 +794,15 @@ export function EstimateDetail({ estimateId }: Props) {
         </div>
       </div>
 
-      {estimate.status === "APPROVED" || estimate.status === "CONVERTED" ? (
+      {viewingOther ? (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          {recordedOption ? (
+            <>This option was not selected. <button className="font-semibold underline" onClick={() => setActiveOptionId(recordedOption.id)}>
+              View the recorded option ({recordedOption.displayNumber})
+            </button></>
+          ) : "No matching approval was found. Verify the signed option before scheduling."}
+        </div>
+      ) : estimate.status === "APPROVED" || estimate.status === "CONVERTED" ? (
         <div className="flex items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900">
           <CheckCircle2 className="h-7 w-7 shrink-0 text-emerald-600" />
           <div>
@@ -805,7 +818,7 @@ export function EstimateDetail({ estimateId }: Props) {
         </div>
       ) : null}
 
-      {estimate.status === "SENT" ? (
+      {!viewingOther && estimate.status === "SENT" ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           {estimate.signedAt
             ? `Customer signed ${format(new Date(estimate.signedAt), "MMM d, yyyy h:mm a")} — collect a full or partial payment, send an invoice, or save a card to finish approval.`
@@ -824,7 +837,7 @@ export function EstimateDetail({ estimateId }: Props) {
                   size="sm"
                   disabled={
                     saving ||
-                    !activeOptionId ||
+                    locked || !activeOptionId ||
                     estimate.options.length >= MAX_ESTIMATE_OPTIONS
                   }
                   onClick={() => addOption("duplicate")}
@@ -835,7 +848,7 @@ export function EstimateDetail({ estimateId }: Props) {
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={saving || estimate.options.length >= MAX_ESTIMATE_OPTIONS}
+                  disabled={locked || saving || estimate.options.length >= MAX_ESTIMATE_OPTIONS}
                   onClick={() => addOption("fresh")}
                 >
                   <Plus className="h-4 w-4" />
@@ -974,7 +987,7 @@ export function EstimateDetail({ estimateId }: Props) {
                   />
                 </div>
               ) : null}
-              {activeOption && estimate.options.length > 1 ? (
+              {!locked && activeOption && estimate.options.length > 1 ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -1285,7 +1298,7 @@ export function EstimateDetail({ estimateId }: Props) {
             </CardContent>
           </Card>
 
-          <Card id="estimate-signature">
+          {!viewingOther && <Card id="estimate-signature">
             <CardHeader>
               <CardTitle className="text-base">Signature</CardTitle>
             </CardHeader>
@@ -1305,17 +1318,17 @@ export function EstimateDetail({ estimateId }: Props) {
                   )}
                 </div>
               ) : (
-                <SignaturePad onSave={saveSignature} saving={saving} />
+                locked ? <p>No signature image recorded.</p> : <SignaturePad onSave={saveSignature} saving={saving} />
               )}
-              {!estimate.signatureBlobUrl ? (
+              {!locked && !estimate.signatureBlobUrl ? (
                 <p className="mt-2 text-xs text-muted-foreground">
                   A signature is required before this estimate can be approved.
                 </p>
               ) : null}
             </CardContent>
-          </Card>
+          </Card>}
 
-          {estimate.status === "APPROVED" ? (
+          {!viewingOther && estimate.status === "APPROVED" ? (
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Next step</CardTitle>
@@ -1413,7 +1426,7 @@ export function EstimateDetail({ estimateId }: Props) {
       ) : null}
 
       <EstimatePostApprovalDialog
-        open={postApprovalOpen}
+        open={postApprovalOpen && scheduleAllowed}
         estimateId={estimateId}
         estimateTotal={optionTotal}
         linkedVisitId={estimate.visit?.id ?? null}
@@ -1458,7 +1471,7 @@ export function EstimateDetail({ estimateId }: Props) {
       />
 
       <EstimateInvoiceDialog
-        open={invoiceDialogOpen}
+        open={invoiceDialogOpen && !viewingOther}
         estimateId={estimateId}
         estimateNumber={activeOption?.displayNumber ?? estimate.estimateNumber}
         customerName={estimate.customer.name}

@@ -308,11 +308,12 @@ export function HolidayLightingPlanSection({
       ) : null}
       {previewUrl ? (
         <div className="space-y-1">
+          <a className="text-sm underline" href={blobProxyUrl(previewUrl) ?? previewUrl} target="_blank" rel="noopener noreferrer">Open full-size lighting preview</a>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={blobProxyUrl(previewUrl) ?? previewUrl}
             alt="Lighting preview"
-            className="max-h-72 w-full rounded-md border border-border object-cover"
+            className="max-h-72 w-full rounded-md border border-border object-contain"
           />
           <p className="text-xs text-muted-foreground">
             {typeof selectedMetadata?.previewDisclaimer === "string"

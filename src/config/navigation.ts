@@ -147,7 +147,7 @@ export const stormAiSettingsSidebar: NavSection[] = [
   {
     items: [
       { label: "General", href: "/settings/storm-ai", exact: true },
-      { label: "Action log", href: "/settings/storm-ai/action-log" },
+      { label: "Staff activity", href: "/settings/storm-ai/action-log" },
       { label: "Company policies", href: "/settings/storm-ai/policies" },
       { label: "Technician Assistant", href: "/settings/storm-ai/technician-assistant" },
       { label: "Parts Info", href: "/settings/storm-ai/technician-assistant/parts" },
@@ -178,6 +178,7 @@ export const teamSettingsSidebar: NavSection[] = [
   {
     items: [
       { label: "Employees", href: "/settings/employees", exact: true },
+      { label: "Staff activity", href: "/settings/storm-ai/action-log" },
       { label: "Work hours", href: "/settings/employees/schedules" },
       { label: "Field devices", href: "/settings/field-devices" },
       { label: "Compensation", href: "/settings/compensation" },

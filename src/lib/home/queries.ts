@@ -119,8 +119,8 @@ export async function getHomeSummary(
         label: `${openInvoices.length} Open invoice${openInvoices.length === 1 ? "" : "s"}`,
         value: formatCurrency(openInvoiceBalance),
       },
-      linkLabel: "View all invoices",
-      href: "/customers/invoices",
+      linkLabel: "View open invoices",
+      href: "/customers/invoices?status=open",
     },
   ];
 

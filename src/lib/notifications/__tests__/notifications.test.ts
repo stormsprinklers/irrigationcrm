@@ -218,6 +218,14 @@ test("buildNotificationContext prefers visit address over property and customer"
   assert.equal(ctx.customer_city, "Littleton");
 });
 
+test("arrival window uses the company timezone and spans 15 minutes", () => {
+  const ctx = buildEnRouteContext({
+    companyName:"Office", customerName:"Customer", visitTitle:"Service", technicianName:"Staff",
+    timezone:"America/Denver", etaAt:new Date("2026-12-20T19:55:00Z")
+  });
+  assert.match(String(ctx.technician_eta), /12:55.*1:10/);
+});
+
 test("buildEnRouteContext uses fallback when ETA unavailable", () => {
   const ctx = buildEnRouteContext({
     customerName: "Jane Doe",

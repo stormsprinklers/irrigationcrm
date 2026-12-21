@@ -1,5 +1,6 @@
 "use client";
 
+import { hoursByEmployee } from "@/lib/timesheets/hours-by-employee";
 import { useCallback, useEffect, useState } from "react";
 import { addDays, endOfDay, format, parseISO, startOfDay, startOfWeek, subWeeks } from "date-fns";
 import Link from "next/link";
@@ -45,6 +46,22 @@ function formatDate(iso: string) {
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
+}
+
+function HoursGrid({ entries }: { entries: TimesheetEntry[] }) {
+  const {days, totals, columns} = hoursByEmployee(entries);
+  return <div className="mb-4 overflow-x-auto rounded-lg border bg-background">
+    <table className="w-full whitespace-nowrap text-right text-sm tabular-nums">
+      <caption className="p-3 text-left font-semibold">Hours by employee{entries.some(e=>e.inProgress) && <span className="ml-2 text-xs font-normal">Includes shifts in progress</span>}</caption>
+      <thead className="bg-muted"><tr><th className="sticky left-0 bg-muted p-3 text-left">Date</th>
+        {columns.map(([id,name]) => <th className="px-4" key={id}>{name}</th>)}</tr></thead>
+      <tbody>{[...days].sort(([a],[b]) => a.localeCompare(b)).map(([day,hours]) =>
+        <tr className="border-t" key={day}><th scope="row" className="sticky left-0 bg-background p-3 text-left font-normal">{format(parseISO(day),"EEE, MMM d, yyyy")}</th>
+          {columns.map(([id]) => <td className="px-4" key={id}>{hours.get(id)?.toFixed(2) ?? "—"}</td>)}</tr>)}</tbody>
+      <tfoot className="border-t bg-muted font-semibold"><tr><th className="sticky left-0 bg-muted p-3 text-left">Total hours</th>
+        {columns.map(([id]) => <td className="px-4" key={id}>{totals.get(id)?.toFixed(2)}</td>)}</tr></tfoot>
+    </table>
+  </div>;
 }
 
 export function TimesheetsPageInner() {
@@ -187,7 +204,9 @@ export function TimesheetsPageInner() {
       ) : entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">No timesheet entries in this range.</p>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border bg-white">
+        <><HoursGrid entries={entries} />
+        <details><summary className="mb-3 cursor-pointer text-sm font-medium">Individual shifts and clock times</summary>
+                <div className="overflow-hidden rounded-lg border border-border bg-white">
           <Table>
             <TableHeader>
               <TableRow>
@@ -232,7 +251,7 @@ export function TimesheetsPageInner() {
               ))}
             </TableBody>
           </Table>
-        </div>
+        </div></details></>
       )}
 
       {canViewPayPreview && paySummaries.length > 0 ? (

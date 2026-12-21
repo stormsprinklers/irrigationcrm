@@ -33,10 +33,13 @@ export default async function ActionLog({ searchParams }: {
   if (!user || !canWriteCompanySettings(user.role)) notFound();
   const { companyId } = user;
   const { page, ...filters } = query.parse(await searchParams);
-  const [company, actors] = await Promise.all([
+  const [company, aiActors, staffActors, actions] = await Promise.all([
     prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { timezone: true } }),
     prisma.stormAiReview.groupBy({ by: ["userId"], where: { companyId } }),
+    prisma.staffAuditLog.groupBy({by:["actorId"],where:{companyId}}),
+    prisma.staffAuditLog.groupBy({by:["action"],where:{companyId}}),
   ]);
+  const actors = [...new Set([...aiActors.map(r=>r.userId), ...staffActors.map(r=>r.actorId)])].map(userId=>({userId}));
   const zone = resolveCompanyTimezone(company.timezone);
   const stamp = new Intl.DateTimeFormat("en-US", {
     timeZone: zone, month: "short", day: "numeric", year: "numeric",
@@ -44,24 +47,33 @@ export default async function ActionLog({ searchParams }: {
   });
   const cutoff = reviewCutoff();
   const where = logWhere(companyId, filters, zone, cutoff);
-  const [employees, count, rows] = await Promise.all([
-    prisma.user.findMany({
-      where: { companyId, id: { in: actors.map(a => a.userId) } },
-      select: { id: true, name: true },
-    }),
-    prisma.stormAiReview.count({ where }),
-    prisma.stormAiReview.findMany({
-      where, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      skip: (page - 1) * size, take: size,
-    }),
+  const staffOnly = filters.action.startsWith("staff:") || filters.status === "recorded";
+  const aiOnly = Boolean((filters.action && !filters.action.startsWith("staff:")) || (filters.status && filters.status !== "recorded"));
+  const staffWhere = { companyId, actorId: filters.employee || undefined, createdAt: where.createdAt as {gte?:Date;lt?:Date},
+    action: filters.action.startsWith("staff:") ? filters.action.slice(6) : undefined };
+  const pick = { select: {id:true,createdAt:true}, take: page * size, orderBy: [{createdAt:"desc" as const},{id:"desc" as const}] };
+  const [employees, aiCount, staffCount, aiIds, staffIds] = await Promise.all([
+    prisma.user.findMany({ where: {companyId,id:{in:actors.map(a=>a.userId)}},select:{id:true,name:true} }),
+    staffOnly ? 0 : prisma.stormAiReview.count({where}),
+    aiOnly ? 0 : prisma.staffAuditLog.count({where:staffWhere}),
+    staffOnly ? [] : prisma.stormAiReview.findMany({where,...pick}),
+    aiOnly ? [] : prisma.staffAuditLog.findMany({where:staffWhere,...pick}),
   ]);
+  const count = aiCount + staffCount;
+  const ids = [...aiIds,...staffIds].sort((a,b)=>+b.createdAt - +a.createdAt || b.id.localeCompare(a.id))
+    .slice((page-1)*size).map(r=>r.id);
+  const [ai,staff] = await Promise.all([
+    prisma.stormAiReview.findMany({where:{...where,id:{in:staffOnly ? [] : ids}}}),
+    prisma.staffAuditLog.findMany({where:{...staffWhere,id:{in:aiOnly ? [] : ids}}}),
+  ]);
+  const rows = [...ai,...staff].sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));
   const names = new Map(employees.map(e => [e.id, e.name]));
   const name = (id: string) => names.get(id) || "Former employee · " + id;
   const link = (n: number) => path + "?" + new URLSearchParams({ ...filters, page: String(n) });
   return (
     <ContentArea className="mx-auto max-w-6xl">
-      <PageHeader breadcrumb={["Settings", "Storm AI", "Action log"]} title="Action log"
-        subtitle={"Business actions requested through Storm AI · " + zone} />
+      <PageHeader breadcrumb={["Settings", "Staff activity"]} title="Staff activity"
+        subtitle={"Staff changes and Storm AI requests · " + zone} />
       <form key={JSON.stringify(filters)} action={path} className="grid gap-3 rounded-xl border bg-card p-4 text-xs font-medium text-muted-foreground sm:grid-cols-2 xl:grid-cols-5">
         <label>Employee
           <select className={field} name="employee" defaultValue={filters.employee}>
@@ -72,12 +84,12 @@ export default async function ActionLog({ searchParams }: {
         </label>
         <label>Action
           <select className={field} name="action" defaultValue={filters.action}>
-            <option value="">All actions</option><Options items={actionNames} />
+            <option value="">All actions</option><optgroup label="Staff">{actions.map(({action})=><option key={action} value={"staff:"+action}>{action.replaceAll("_"," ")}</option>)}</optgroup><optgroup label="Storm AI"><Options items={actionNames} /></optgroup>
           </select>
         </label>
         <label>Outcome
           <select className={field} name="status" defaultValue={filters.status}>
-            <option value="">All outcomes</option><Options items={statuses} />
+            <option value="">All outcomes</option><option value="recorded">Staff action recorded</option><Options items={statuses} />
           </select>
         </label>
         <label>Requested from<input type="date" name="from" className={field} defaultValue={filters.from} /></label>
@@ -85,15 +97,27 @@ export default async function ActionLog({ searchParams }: {
         <div className="col-span-full flex items-center gap-4">
           <button className="rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground">Apply filters</button>
           <Link href={path} className="underline">Clear filters</Link>
-          <span className="ml-auto">{count} {count === 1 ? "request" : "requests"}</span>
+          <span className="ml-auto">{count} {count === 1 ? "entry" : "entries"}</span>
         </div>
       </form>
       <p className="my-4 text-sm text-muted-foreground">
         Accepted means Radar accepted the action. Check the inbox for delivery or call history for completed calls.
       </p>
       <div className="divide-y rounded-xl border bg-card">
-        {!rows.length && <p className="p-6 text-center text-sm">No requests match this view.</p>}
+        {!rows.length && <p className="p-6 text-center text-sm">No activities match this view.</p>}
         {rows.map(row => {
+          if ("actorId" in row) {
+            const changes = (value:unknown) => Object.entries((value && typeof value==="object" ? value : {}) as Record<string,unknown>)
+              .filter(([field,v]) => ["title","status","startAt","endAt","assignedUserId","crewId","refundAmount","total","reason","channel"].includes(field) && v != null)
+              .map(([field,v]) => <p key={field} className="break-words">{field} · {["startAt","endAt"].includes(field) && Number.isFinite(Date.parse(String(v))) ? stamp.format(new Date(String(v))) : String(v)}</p>);
+            return <details key={row.id} className="group p-4 text-sm">
+              <summary className="cursor-pointer"><strong>{name(row.actorId)}</strong> · {row.action.replaceAll("_"," ").toLowerCase()} · {row.entityType} {row.field} · {stamp.format(row.createdAt)}</summary>
+              <div className="mt-3 rounded-lg bg-muted/50 p-3">
+                {row.visitId ? <Link className="underline" href={"/visits/"+row.visitId}>View visit</Link> : row.customerId ? <Link className="underline" href={"/customers/"+row.customerId}>View customer</Link> : null}
+                <p>{row.entityType} ID {row.entityId}</p>
+                <div className="mt-2 grid gap-3 md:grid-cols-2">{[row.before,row.after].map((value,i)=>changes(value).length ? <div key={i}><strong>{i ? "After" : "Before"}</strong>{changes(value)}</div> : null)}</div>
+              </div></details>;
+          }
           const state = actionStatus(row.state, row.createdAt, cutoff);
           const action = actionNames[row.operation as keyof typeof actionNames] ?? row.operation;
           const label = statuses[state as keyof typeof statuses] ?? state;
@@ -102,7 +126,7 @@ export default async function ActionLog({ searchParams }: {
               <summary className="cursor-pointer list-none">
                 <span className="grid items-start gap-2 md:grid-cols-[1fr_1.4fr_1.2fr_auto]">
                   <span className="break-words font-medium">{name(row.userId)}
-                    <span className="block text-xs font-normal text-muted-foreground">{row.role} · {row.source}</span>
+                    <span className="block text-xs font-normal text-muted-foreground">{row.role} · with Storm AI · {row.source}</span>
                   </span>
                   <span className="min-w-0 font-semibold">{action}
                     <span className="block truncate font-normal text-muted-foreground">{actionTarget(row.snapshot, row.payload)}</span>
@@ -135,8 +159,8 @@ export default async function ActionLog({ searchParams }: {
         })}
       </div>
       <nav aria-label="Action log pages" className="my-4 flex gap-4 text-sm">
-        {page > 1 && <Link className="underline" href={link(page - 1)}>Newer requests</Link>}
-        {page * size < count && <Link className="ml-auto underline" href={link(page + 1)}>Older requests</Link>}
+        {page > 1 && <Link className="underline" href={link(page - 1)}>Newer entries</Link>}
+        {page * size < count && <Link className="ml-auto underline" href={link(page + 1)}>Older entries</Link>}
       </nav>
     </ContentArea>
   );

@@ -109,9 +109,14 @@ export function holidayVisitPlan(raw: Prisma.JsonValue | null, letter?: string |
   const options = Array.isArray(raw.options) ? raw.options : [];
   const option = options.find(value => value && typeof value === "object" && !Array.isArray(value) && value.letter === (letter || "A"));
   const chosen = option && typeof option === "object" && !Array.isArray(option) ? option : null;
-  const map = chosen?.strandMap ?? raw.strandMap;
+  const base = { ...raw };
+  if (letter && letter !== "A" && raw.approvedOptionLetter !== letter && options.length) {
+    delete base.previewImageUrl;
+    delete base.strandMap;
+  }
+  const map = chosen?.strandMap ?? base.strandMap;
   return {
-    ...raw as Prisma.InputJsonObject,
+    ...base as Prisma.InputJsonObject,
     ...(typeof chosen?.notes === "string" ? { notes: chosen.notes } : {}),
     ...(typeof chosen?.colorPattern === "string" ? { colorPattern: chosen.colorPattern } : {}),
     ...(typeof chosen?.strandColor === "string" ? { strandColor: chosen.strandColor } : {}),
