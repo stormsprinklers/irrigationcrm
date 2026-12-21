@@ -1,3 +1,6 @@
+import { requireFieldVisitAccess } from "@/lib/field/visit-guard";
+import { canAccessMobileApp } from "@/lib/employees";
+import { forbiddenResponse } from "@/lib/api-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { VisitChecklistStatus } from "@prisma/client";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -16,6 +19,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id, checklistId, itemId } = await params;
+    if (!canAccessMobileApp(user.role)) return forbiddenResponse();
+    const access = await requireFieldVisitAccess(user, id);
+    if (!access.ok) return access.response;
+
 
     const item = await prisma.visitChecklistItem.findFirst({
       where: {
