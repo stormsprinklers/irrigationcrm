@@ -63,7 +63,7 @@ export function CategoryCard({ category, href, onRename, onDelete }: Props) {
       )}
       <Link href={href} className="block">
         <CardContent className="p-0">
-          <div className="flex h-36 items-center justify-center overflow-hidden bg-gradient-to-br from-blue-50 to-blue-100">
+          <div className="flex aspect-square w-full items-center justify-center overflow-hidden bg-gradient-to-br from-blue-50 to-blue-100">
             {imageSrc && !imageFailed ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img

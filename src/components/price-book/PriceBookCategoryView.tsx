@@ -332,7 +332,7 @@ export function PriceBookCategoryView({ categoryId }: Props) {
                       />
                     </th>
                   ) : null}
-                  <th className="w-12 px-4 py-2 font-medium" />
+                  <th className="w-[4.5rem] px-4 py-2 font-medium" aria-label="Photo" />
                   <th className="px-4 py-2 font-medium">Name</th>
                   <th className="px-4 py-2 font-medium">SKU</th>
                   <th className="px-4 py-2 font-medium">Price</th>
@@ -354,13 +354,13 @@ export function PriceBookCategoryView({ categoryId }: Props) {
                         />
                       </td>
                     ) : null}
-                    <td className="px-4 py-3">
+                    <td className="min-w-[4.5rem] px-4 py-3">
                       {item.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={blobProxyUrl(item.imageUrl)}
                           alt=""
-                          className="h-10 w-10 rounded object-cover"
+                          className="aspect-square size-10 min-w-10 rounded object-cover"
                         />
                       ) : (
                         <div className="h-10 w-10 rounded bg-muted" />
