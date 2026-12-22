@@ -29,6 +29,7 @@ export async function POST(_request: NextRequest, { params }: Params) {
         name: `${source.name} (copy)`,
         description: source.description,
         sku: source.sku ? `${source.sku}-copy` : null,
+        difficultyLevel: source.difficultyLevel,
         imageUrl: source.imageUrl,
         unitPrice: source.unitPrice,
         unitCost: source.unitCost,

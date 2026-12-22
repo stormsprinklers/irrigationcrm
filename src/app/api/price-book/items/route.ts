@@ -34,6 +34,13 @@ export async function POST(request: NextRequest) {
     if (!canManagePriceBook(user.role as UserRole)) return forbiddenResponse();
 
     const body = await request.json();
+    if (
+      body.difficultyLevel != null &&
+      ![1, 2, 3].includes(body.difficultyLevel)
+    ) {
+      return NextResponse.json({ error: "Difficulty must be 1, 2, or 3." }, { status: 400 });
+    }
+
     if (!body.categoryId || !body.name) {
       return badRequestResponse("categoryId and name are required");
     }
@@ -53,6 +60,7 @@ export async function POST(request: NextRequest) {
         name: String(body.name),
         description: body.description ?? null,
         sku: body.sku ?? null,
+        difficultyLevel: type === "SERVICE" ? body.difficultyLevel ?? null : null,
         imageUrl: body.imageUrl ?? null,
         unitPrice: Number(body.unitPrice ?? 0),
         unitCost: body.unitCost != null ? Number(body.unitCost) : null,

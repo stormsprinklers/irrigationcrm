@@ -57,6 +57,7 @@ export type PriceBookItemDTO = {
   name: string;
   description: string | null;
   sku: string | null;
+  difficultyLevel: number | null;
   imageUrl: string | null;
   unitPrice: number;
   unitCost: number | null;

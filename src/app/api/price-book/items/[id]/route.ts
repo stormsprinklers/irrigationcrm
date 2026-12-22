@@ -35,6 +35,13 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     const body = await request.json();
+    if (
+      body.difficultyLevel != null &&
+      ![1, 2, 3].includes(body.difficultyLevel)
+    ) {
+      return NextResponse.json({ error: "Difficulty must be 1, 2, or 3." }, { status: 400 });
+    }
+
     if (body.categoryId !== undefined) {
       const target = await prisma.priceBookCategory.findFirst({
         where: {
@@ -59,6 +66,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         ...(body.name !== undefined ? { name: String(body.name) } : {}),
         ...(body.description !== undefined ? { description: body.description } : {}),
         ...(body.sku !== undefined ? { sku: body.sku } : {}),
+        ...(existing.type === "SERVICE" && body.difficultyLevel !== undefined
+          ? { difficultyLevel: body.difficultyLevel }
+          : {}),
         ...(body.imageUrl !== undefined ? { imageUrl: body.imageUrl } : {}),
         ...(body.unitPrice !== undefined ? { unitPrice: Number(body.unitPrice) } : {}),
         ...(body.unitCost !== undefined ? { unitCost: body.unitCost != null ? Number(body.unitCost) : null } : {}),

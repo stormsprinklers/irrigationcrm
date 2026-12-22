@@ -115,6 +115,7 @@ export function ItemPicker({ open, onClose, onSelect, categoryId }: Props) {
                     {item.category ? <span>{item.category.name}</span> : null}
                     <Badge variant="outline">{item.type === "MATERIAL" ? "Material" : "Service"}</Badge>
                     {item.sku ? <span>SKU {item.sku}</span> : null}
+                    {item.difficultyLevel != null ? <span>Difficulty {item.difficultyLevel}</span> : null}
                   </div>
                   {item.description ? (
                     <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">

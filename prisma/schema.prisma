@@ -3799,6 +3799,7 @@ model PriceBookItem {
   name                String
   description         String?
   sku                 String?
+  difficultyLevel     Int?
   imageUrl            String?
   unitPrice           Decimal              @db.Decimal(10, 2)
   unitCost            Decimal?             @db.Decimal(10, 2)

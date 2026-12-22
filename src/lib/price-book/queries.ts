@@ -61,6 +61,7 @@ export async function serializeItem(
     name: item.name,
     description: item.description,
     sku: item.sku,
+    difficultyLevel: item.difficultyLevel,
     imageUrl: item.imageUrl,
     unitPrice: toNumber(item.unitPrice),
     unitCost: item.unitCost != null ? toNumber(item.unitCost) : null,

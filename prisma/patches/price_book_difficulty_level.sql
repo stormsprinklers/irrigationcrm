@@ -1,0 +1,1 @@
+ALTER TABLE "PriceBookItem" ADD COLUMN IF NOT EXISTS "difficultyLevel" INTEGER;

@@ -373,7 +373,10 @@ export function PriceBookCategoryView({ categoryId }: Props) {
                       ) : null}
                       {!item.active && <Badge variant="outline">Inactive</Badge>}
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{item.sku ?? "—"}</td>
+                    <td className="px-4 py-3 text-muted-foreground">
+                      {item.sku ?? "—"}
+                      {item.difficultyLevel != null && <div>Difficulty {item.difficultyLevel}</div>}
+                    </td>
                     <td className="px-4 py-3">{formatCurrency(item.unitPrice)}</td>
                     <td className="px-4 py-3">
                       {item.unitCost != null ? formatCurrency(item.unitCost) : "—"}

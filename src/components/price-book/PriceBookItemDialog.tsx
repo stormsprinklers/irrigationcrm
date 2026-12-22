@@ -36,6 +36,7 @@ const emptyForm = {
   name: "",
   description: "",
   sku: "",
+  difficultyLevel: "",
   unitPrice: "0",
   unitCost: "",
   unit: "each",
@@ -95,6 +96,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
         name: item.name,
         description: item.description ?? "",
         sku: item.sku ?? "",
+        difficultyLevel: item.difficultyLevel?.toString() ?? "",
         unitPrice: String(item.unitPrice),
         unitCost: item.unitCost != null ? String(item.unitCost) : "",
         unit: item.unit,
@@ -207,6 +209,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
         name: form.name.trim(),
         description: form.description || null,
         sku: form.sku || null,
+        difficultyLevel: type === "SERVICE" && form.difficultyLevel ? Number(form.difficultyLevel) : null,
         imageUrl: form.imageUrl || null,
         unitPrice: Number(form.unitPrice || 0),
         unitCost: form.unitCost ? Number(form.unitCost) : null,
@@ -354,6 +357,21 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
               <label className="mb-1 block text-sm font-medium">SKU (optional)</label>
               <Input value={form.sku} onChange={(e) => setForm((p) => ({ ...p, sku: e.target.value }))} />
             </div>
+            {type === "SERVICE" && (
+              <label className="block text-sm font-medium">
+                Difficulty (staff only)
+                <select
+                  className="mt-1 block h-9 w-full rounded-md border bg-background px-3"
+                  value={form.difficultyLevel}
+                  onChange={(e) => setForm((previous) => ({ ...previous, difficultyLevel: e.target.value }))}
+                >
+                  <option value="">Unset</option>
+                  <option value="1">1 · Routine</option>
+                  <option value="2">2 · Intermediate</option>
+                  <option value="3">3 · Advanced</option>
+                </select>
+              </label>
+            )}
             <div>
               <label className="mb-1 block text-sm font-medium">Unit of measure</label>
               <Input value={form.unit} onChange={(e) => setForm((p) => ({ ...p, unit: e.target.value }))} />
