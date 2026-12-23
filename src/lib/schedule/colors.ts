@@ -37,8 +37,9 @@ export function jobCardStyle(job: ScheduleJobDTO, colorBy: ColorByMode) {
     };
   }
   const color = getJobColor(job, colorBy);
+  const completed = job.status === "COMPLETED";
   return {
-    backgroundColor: hexToRgba(color, 0.15),
-    borderColor: color,
+    backgroundColor: hexToRgba(color, completed ? 0.05 : 0.15),
+    borderColor: completed ? hexToRgba(color, 0.4) : color,
   };
 }
