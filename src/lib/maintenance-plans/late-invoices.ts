@@ -17,7 +17,7 @@ export async function ensureLatePlanBillingInvoices(companyId: string, customerI
       status: { in: ["PENDING", "DUE", "FAILED"] },
       amount: { gt: 0 },
       enrollment: {
-        companyId,
+        stripeSubscriptionId:null,companyId,
         ...(customerId ? { customerId } : {}),
         status: { in: [...ACTIVE_MAINTENANCE_ENROLLMENT_STATUSES] },
       },

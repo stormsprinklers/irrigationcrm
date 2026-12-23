@@ -31,6 +31,7 @@ const enrollmentInclude = {
     select: {
       id: true,
       name: true,
+      durationYears:true,termsText:true,
       basePrice: true,
       cancellationFeeType: true,
       cancellationFeeAmount: true,
@@ -76,6 +77,7 @@ export function serializeTemplate(
     id: t.id,
     name: t.name,
     description: t.description,
+    includedZones:t.includedZones,extraZonePrice:Number(t.extraZonePrice),saleCommission:Number(t.saleCommission),
     termsText: t.termsText,
     termsHtml: t.termsHtml,
     basePrice: toNumber(t.basePrice),
@@ -128,7 +130,7 @@ export function serializeEnrollment(
     }));
 
   return {
-    id: e.id,
+    id: e.id,agreementSigner:e.agreementSigner,paymentAmount:computePeriodAmount(Number(e.template.basePrice)+selectedAddons.reduce((s,a)=>s+a.price,0),e.billingFrequency,e.template.durationYears),agreementSignedAt:e.agreementSignedAt?.toISOString()??null,zoneCount:e.zoneCount,
     status: e.status,
     billingFrequency: e.billingFrequency,
     startDate: e.startDate.toISOString(),
@@ -148,6 +150,7 @@ export function serializeEnrollment(
     template: {
       id: e.template.id,
       name: e.template.name,
+      durationYears:e.template.durationYears,termsText:e.template.termsText,
       basePrice: toNumber(e.template.basePrice),
       cancellationFeeType: e.template.cancellationFeeType,
       cancellationFeeAmount:
@@ -185,16 +188,17 @@ export function serializeEnrollment(
 
 export async function listTemplates(companyId: string) {
   const rows = await prisma.maintenancePlanTemplate.findMany({
-    where: { companyId },
+    where: { companyId,sourceOptionId:null },
     orderBy: { name: "asc" },
     include: templateInclude,
   });
-  return rows.map(serializeTemplate);
+  const enrolled=await prisma.maintenancePlanEnrollment.findMany({where:{companyId},select:{templateId:true,template:{select:{sourceOptionId:true}}}});
+  return rows.map(row=>({...serializeTemplate(row),enrollmentCount:enrolled.filter(e=>(e.template.sourceOptionId??e.templateId)===row.id).length}));
 }
 
 export async function getTemplate(companyId: string, id: string) {
   const row = await prisma.maintenancePlanTemplate.findFirst({
-    where: { id, companyId },
+    where: { id, companyId,sourceOptionId:null },
     include: templateInclude,
   });
   return row ? serializeTemplate(row) : null;
@@ -232,7 +236,7 @@ export async function activateEnrollment(companyId: string, enrollmentId: string
       template: {
         include: {
           visitTemplates: { orderBy: { sortOrder: "asc" } },
-          addons: { select: { id: true, name: true } },
+          addons: { select: { id: true, name: true,price:true } },
         },
       },
       property: { select: { address: true, city: true, state: true, zip: true } },
@@ -250,7 +254,7 @@ export async function activateEnrollment(companyId: string, enrollmentId: string
   const nextBillingDate = computeNextBillingDate(startDate, enrollment.billingFrequency);
   const planYear = startDate.getFullYear();
   const periodAmount = computePeriodAmount(
-    toNumber(enrollment.template.basePrice),
+    toNumber(enrollment.template.basePrice)+enrollment.template.addons.filter(a=>enrollment.selectedAddonIds.includes(a.id)).reduce((sum,a)=>sum+Number(a.price),0),
     enrollment.billingFrequency,
     enrollment.template.durationYears
   );
@@ -259,7 +263,7 @@ export async function activateEnrollment(companyId: string, enrollmentId: string
 
   await prisma.$transaction([
     prisma.maintenancePlanEnrollment.update({
-      where: { id: enrollmentId },
+      where: { id: enrollmentId,companyId,status:{in:["DRAFT","SENT"]} },
       data: {
         status: "ACTIVE",
         acceptedAt: new Date(),
@@ -341,7 +345,7 @@ export async function getDashboard(companyId: string): Promise<DashboardDTO> {
       }),
       prisma.maintenancePlanEnrollment.findMany({
         where: { companyId, status: "ACTIVE" },
-        include: { template: true },
+        include: { template: {include:{addons:true}} },
       }),
       prisma.maintenancePlanVisit.count({
         where: {
@@ -356,7 +360,7 @@ export async function getDashboard(companyId: string): Promise<DashboardDTO> {
         },
       }),
       prisma.maintenancePlanTemplate.findMany({
-        where: { companyId, active: true },
+        where: { companyId, sourceOptionId:null },
         select: { id: true, name: true, basePrice: true, active: true },
         orderBy: { name: "asc" },
       }),
@@ -366,7 +370,7 @@ export async function getDashboard(companyId: string): Promise<DashboardDTO> {
     return (
       sum +
       monthlyRecurringAmount(
-        toNumber(e.template.basePrice),
+        toNumber(e.template.basePrice)+e.template.addons.filter(a=>e.selectedAddonIds.includes(a.id)).reduce((s,a)=>s+Number(a.price),0),
         e.billingFrequency,
         e.template.durationYears
       )
@@ -395,6 +399,7 @@ export async function getDashboard(companyId: string): Promise<DashboardDTO> {
     unscheduledVisitCount: unscheduledCount,
     dueBillingCount: dueBillingCount,
     templates: templates.map((t) => ({
+      activeCustomers:new Set(activeEnrollments.filter(e=>(e.template.sourceOptionId??e.templateId)===t.id).map(e=>e.customerId)).size,
       id: t.id,
       name: t.name,
       basePrice: toNumber(t.basePrice),
@@ -418,7 +423,7 @@ export async function getMaintenancePlanRevenueSummary(companyId: string) {
       template: {
         select: {
           id: true,
-          name: true,
+          name: true,sourceOptionId:true,
           basePrice: true,
           durationYears: true,
           addons: { select: { id: true, price: true } },
@@ -447,9 +452,9 @@ export async function getMaintenancePlanRevenueSummary(companyId: string) {
     mrr += monthly;
     accountIds.add(enrollment.customerId);
 
-    const key = enrollment.template.id;
+    const key = enrollment.template.sourceOptionId??enrollment.template.id;
     const row = byTemplate.get(key) ?? {
-      templateId: enrollment.template.id,
+      templateId: key,
       templateName: enrollment.template.name,
       enrollments: 0,
       accounts: new Set<string>(),

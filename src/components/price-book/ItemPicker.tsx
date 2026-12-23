@@ -10,6 +10,7 @@ import { blobProxyUrl } from "@/lib/blob/urls";
 import { cn } from "@/lib/utils";
 
 type Props = {
+  plans?:React.ReactNode;
   open: boolean;
   onClose: () => void;
   onSelect: (item: PriceBookItemDTO) => void;
@@ -22,7 +23,7 @@ function formatCurrency(value: string | number) {
   );
 }
 
-export function ItemPicker({ open, onClose, onSelect, categoryId }: Props) {
+export function ItemPicker({ open, onClose, onSelect, plans, categoryId }: Props) {
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<PriceBookItemDTO[]>([]);
   const [loading, setLoading] = useState(false);
@@ -84,7 +85,7 @@ export function ItemPicker({ open, onClose, onSelect, categoryId }: Props) {
           </div>
         </div>
 
-        <div className="min-h-[240px] overflow-y-auto p-2">
+        <div className="min-h-[240px] overflow-y-auto p-2">{plans}
           {loading ? (
             <p className="p-4 text-center text-sm text-muted-foreground">Searching...</p>
           ) : items.length === 0 ? (

@@ -1,3 +1,4 @@
+import {preserveExisting} from "@/lib/maintenance-plans/options";
 import { NextRequest, NextResponse } from "next/server";
 import type { DiscountType, PlanDiscountAppliesTo, UserRole } from "@prisma/client";
 import { badRequestResponse, forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -8,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 type Params = { params: Promise<{ id: string }> };
 
 async function assertTemplate(companyId: string, templateId: string) {
-  return prisma.maintenancePlanTemplate.findFirst({ where: { id: templateId, companyId } });
+  return prisma.maintenancePlanTemplate.findFirst({ where: { id: templateId, companyId,sourceOptionId:null } });
 }
 
 export async function GET(_request: NextRequest, { params }: Params) {
@@ -32,6 +33,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     if (!canManageTemplates(user.role as UserRole)) return forbiddenResponse();
 
     const { id } = await params;
+    await preserveExisting(user.companyId,id);
     if (!(await assertTemplate(user.companyId, id))) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

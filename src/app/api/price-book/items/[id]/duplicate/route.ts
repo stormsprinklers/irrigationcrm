@@ -32,6 +32,7 @@ export async function POST(_request: NextRequest, { params }: Params) {
         difficultyLevel: source.difficultyLevel,
         imageUrl: source.imageUrl,
         unitPrice: source.unitPrice,
+        otherDirectCost: source.otherDirectCost,
         unitCost: source.unitCost,
         unit: source.unit,
         taxable: source.taxable,

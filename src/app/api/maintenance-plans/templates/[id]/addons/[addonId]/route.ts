@@ -1,3 +1,4 @@
+import {preserveExisting} from "@/lib/maintenance-plans/options";
 import { NextRequest, NextResponse } from "next/server";
 import type { UserRole } from "@prisma/client";
 import { forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -13,11 +14,12 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
     if (!canManageTemplates(user.role as UserRole)) return forbiddenResponse();
 
     const { id, addonId } = await params;
+    await preserveExisting(user.companyId,id);
     const addon = await prisma.maintenancePlanAddon.findFirst({
       where: {
         id: addonId,
         templateId: id,
-        template: { companyId: user.companyId },
+        template: { companyId: user.companyId,sourceOptionId:null },
       },
     });
     if (!addon) return NextResponse.json({ error: "Not found" }, { status: 404 });

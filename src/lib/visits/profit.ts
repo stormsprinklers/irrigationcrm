@@ -23,6 +23,8 @@ export type VisitProfit = {
   marginPercent: number;
   breakdown: VisitProfitBreakdownLine[];
   notes: string[];
+  report: NonNullable<Awaited<ReturnType<typeof loadVisitJobCosts>>>["report"];
+  incomplete:boolean;
 };
 
 function formatCurrency(value: number) {
@@ -56,7 +58,7 @@ export async function computeVisitProfit(companyId: string, visitId: string): Pr
   const discountTotal = sumDiscounts(subtotal, visit.discounts);
   const revenue = computeTotals(subtotal, discountTotal).total;
   const jobCosts = await loadVisitJobCosts(companyId, visitId);
-  const fallbackLineItemCost = await sumLineItemCosts(visit.lineItems);
+  const fallbackLineItemCost = jobCosts?.materialCostsConfigured ? 0 : await sumLineItemCosts(visit.lineItems);
   const lineItemCost = jobCosts?.materialCostsConfigured ? jobCosts.materialCost : fallbackLineItemCost;
   const actualLaborCost = jobCosts?.laborCost ?? 0;
   const laborBreakdown: VisitProfitBreakdownLine[] = (jobCosts?.labor ?? []).flatMap((entry) =>
@@ -88,6 +90,26 @@ export async function computeVisitProfit(companyId: string, visitId: string): Pr
   const marginPercent = revenue > 0 ? Math.round((netProfit / revenue) * 1000) / 10 : 0;
 
   const notes: string[] = [];
+  let incomplete=!!jobCosts?.report?.some(p=>p.quantity>0 && p.unitCost==null);
+  if(jobCosts?.report){
+    if(incomplete) notes.push("Missing material costs. Only known costs are included in the subtotal.");
+    if(!jobCosts.labor.some(entry=>entry.hours>0)) {
+      incomplete=true;
+      notes.push("No tracked labor found. Check time records.");
+    }
+    for(const entry of jobCosts.labor) {
+      if (!entry.hours) continue;
+      const commissionOnly = visit.assignedUser?.id===entry.userId &&
+        visit.assignedUser.payType==="COMMISSION" && visit.assignedUser.commissionPercent!=null;
+      if (entry.cost==null && !commissionOnly) incomplete=true;
+      const amount=entry.cost!=null ? formatCurrency(entry.cost) : commissionOnly ? "Commission" : "Missing pay rate";
+      notes.push(entry.name+" · "+entry.hours+" hours · "+amount);
+    }
+    if (visit.assignedUser && usesCommissionPay(visit.assignedUser.payType) && visit.assignedUser.commissionPercent==null) {
+      incomplete=true;
+      notes.push("Missing commission percentage.");
+    }
+  }
   const hasBundledLabor = !jobCosts?.materialCostsConfigured && visit.lineItems.some((li) => li.priceBookItemId != null);
   if (hasBundledLabor && actualLaborCost > 0) {
     notes.push(
@@ -109,6 +131,8 @@ export async function computeVisitProfit(companyId: string, visitId: string): Pr
   }
 
   return {
+    report:jobCosts?.report??null,
+    incomplete,
     revenue,
     lineItemCost,
     actualLaborCost,

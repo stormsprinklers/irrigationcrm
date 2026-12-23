@@ -71,6 +71,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
           : {}),
         ...(body.imageUrl !== undefined ? { imageUrl: body.imageUrl } : {}),
         ...(body.unitPrice !== undefined ? { unitPrice: Number(body.unitPrice) } : {}),
+        ...(body.otherDirectCost !== undefined ? { otherDirectCost: body.otherDirectCost == null ? null : Number(body.otherDirectCost) } : {}),
         ...(body.unitCost !== undefined ? { unitCost: body.unitCost != null ? Number(body.unitCost) : null } : {}),
         ...(body.unit !== undefined ? { unit: String(body.unit) } : {}),
         ...(body.taxable !== undefined ? { taxable: Boolean(body.taxable) } : {}),

@@ -1,4 +1,5 @@
 "use client";
+import {computePeriodAmount} from "@/lib/maintenance-plans/billing";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -43,13 +44,15 @@ export function EnrollmentDetail({ enrollment, onUpdated }: Props) {
   const [showCancel, setShowCancel] = useState(false);
   const [acting, setActing] = useState(false);
 
+  const [signer,setSigner]=useState("");
+  const [consent,setConsent]=useState(false);
   async function acceptEnrollment() {
     setActing(true);
     try {
       const res = await fetch(`/api/maintenance-plans/enrollments/${enrollment.id}/accept`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({signer,consent}),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -119,7 +122,7 @@ export function EnrollmentDetail({ enrollment, onUpdated }: Props) {
   const canAccept = enrollment.status === "DRAFT" || enrollment.status === "SENT";
   const canCancel =
     enrollment.status !== "CANCELLED" && enrollment.status !== "DRAFT";
-  const canEditAddons = enrollment.status !== "CANCELLED";
+  const canEditAddons = canAccept&&!enrollment.agreementSignedAt;
   const late = latePaymentSummary(enrollment.billingPeriods ?? []);
 
   async function removeAddon(addonId: string) {
@@ -164,9 +167,17 @@ export function EnrollmentDetail({ enrollment, onUpdated }: Props) {
         <div className="flex flex-wrap gap-2">
           <Badge variant="outline">{enrollment.status.replace(/_/g, " ")}</Badge>
           {canAccept && (
-            <Button onClick={acceptEnrollment} disabled={acting}>
+            <div className="max-w-lg space-y-3 rounded-lg border p-4 text-sm">
+              <strong>{enrollment.template.name} · {enrollment.zoneCount??"—"} zones · {formatCurrency(computePeriodAmount(enrollment.template.basePrice+enrollment.selectedAddons.reduce((s,a)=>s+a.price,0),enrollment.billingFrequency,enrollment.template.durationYears))} · {enrollment.billingFrequency.toLowerCase().replaceAll("_"," ")}</strong>
+              <p>{enrollment.autoRenew?"Renews automatically":"Does not renew automatically"} · Starts {new Date(enrollment.startDate).toLocaleDateString()}</p>
+              <p className="whitespace-pre-wrap">{enrollment.template.termsText}</p>
+              {enrollment.agreementSignedAt?<p>Agreement signed · {enrollment.agreementSigner}</p>:<>
+                <label>Customer signature<input className="block w-full rounded border p-2" placeholder="Type full name" value={signer} onChange={e=>setSigner(e.target.value)}/></label>
+                <label className="block"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/> I agree to the plan terms and authorize payments to my saved card.</label>
+              </>}
+            <Button onClick={acceptEnrollment} disabled={acting||(!enrollment.agreementSignedAt&&(!consent||!signer.trim()))}>
               Accept & activate
-            </Button>
+            </Button></div>
           )}
           {canCancel && (
             <Button
@@ -224,6 +235,12 @@ export function EnrollmentDetail({ enrollment, onUpdated }: Props) {
         </Card>
       </div>
 
+      {enrollment.agreementSignedAt&&!canAccept&&<details className="rounded-lg border p-4 text-sm">
+        <summary>Signed agreement · {new Date(enrollment.agreementSignedAt).toLocaleDateString()}</summary>
+        <p>{enrollment.agreementSigner}</p>
+        <p>{formatCurrency(enrollment.paymentAmount??0)} · {BILLING_FREQUENCY_LABELS[enrollment.billingFrequency]}</p>
+        <p className="whitespace-pre-wrap">{enrollment.template.termsText}</p>
+      </details>}
       {(enrollment.selectedAddons?.length > 0 || canEditAddons) && (
         <Card>
           <CardHeader>

@@ -20,6 +20,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       include: { options: { select: { id: true, total: true } } },
     });
     if (!estimate) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if(estimate.planOffer)return badRequestResponse("Send the estimate for customer signature of the plan agreement.");
 
     const body = await request.json();
     const signature = body.signature as string | undefined;

@@ -15,6 +15,7 @@ export type MaintenancePlanTemplateDTO = {
   description: string | null;
   termsText: string | null;
   termsHtml: string | null;
+  includedZones:number; extraZonePrice:number; saleCommission:number;
   basePrice: number;
   active: boolean;
   durationType: PlanDurationType;
@@ -63,6 +64,7 @@ export type PlanDiscountDTO = {
 };
 
 export type EnrollmentDTO = {
+  agreementSigner?:string|null;paymentAmount?:number;agreementSignedAt?:string|null;zoneCount?:number|null;
   id: string;
   status: EnrollmentStatus;
   billingFrequency: BillingFrequency;
@@ -87,6 +89,7 @@ export type EnrollmentDTO = {
   template: {
     id: string;
     name: string;
+    durationYears:number|null;termsText:string|null;
     basePrice: number;
     cancellationFeeType: CancellationFeeType;
     cancellationFeeAmount: number | null;
@@ -128,5 +131,5 @@ export type DashboardDTO = {
   revenueTrendPercent: number | null;
   unscheduledVisitCount: number;
   dueBillingCount: number;
-  templates: Array<{ id: string; name: string; basePrice: number; active: boolean }>;
+  templates: Array<{ activeCustomers:number; id: string; name: string; basePrice: number; active: boolean }>;
 };

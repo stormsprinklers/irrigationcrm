@@ -33,6 +33,7 @@ export async function POST(_request: NextRequest, { params }: Params) {
 
     const amount = toNumber(billingPeriod.amount);
     const enrollment = billingPeriod.enrollment;
+    if(enrollment.stripeSubscriptionId)return NextResponse.json({error:"Use the Stripe subscription invoice to avoid a duplicate charge."},{status:409});
 
     if (!process.env.STRIPE_SECRET_KEY) {
       await prisma.maintenancePlanBillingPeriod.update({

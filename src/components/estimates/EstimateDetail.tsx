@@ -30,6 +30,7 @@ import { EstimatePostApprovalDialog } from "@/components/estimates/EstimatePostA
 import { EstimatePresentMode } from "@/components/estimates/EstimatePresentMode";
 import { EstimateSendDialog } from "@/components/estimates/EstimateSendDialog";
 import { HolidayLightingPlanSection } from "@/components/holiday-lighting/HolidayLightingPlanSection";
+import { PlanPicker } from "./PlanPicker";
 import { ItemPicker } from "@/components/price-book/ItemPicker";
 import { CustomerNameWithBadge } from "@/components/customers/CustomerNameWithBadge";
 import { Badge } from "@/components/ui/badge";
@@ -1062,6 +1063,7 @@ export function EstimateDetail({ estimateId }: Props) {
               </Button>
             </CardHeader>
             <CardContent className="space-y-3">
+               {!pickerOpen && <PlanPicker id={estimateId} open={false} close={()=>setPickerOpen(false)}/>}
               {optionLineItems.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No line items yet.</p>
               ) : (
@@ -1483,7 +1485,7 @@ export function EstimateDetail({ estimateId }: Props) {
         }}
       />
 
-      <ItemPicker open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={addLineItem} />
+      <ItemPicker plans={<PlanPicker id={estimateId} open close={()=>setPickerOpen(false)}/>} open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={addLineItem} />
     </div>
   );
 }

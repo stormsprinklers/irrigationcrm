@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 type CostItem = { id: string; name: string; quantity: number; unitCost: number; total: number };
 type LaborEntry = { userId: string; name: string; hours: number; hourlyRate: number | null; cost: number | null };
 type JobCosts = {
+  submitted?:boolean;
   items: CostItem[];
   materialCost: number;
   labor: LaborEntry[];
@@ -68,6 +69,7 @@ export function VisitJobCostSection({ visitId }: { visitId: string }) {
     }
   }
 
+  if (data?.submitted) return null;
   if (loading) return <div className="rounded-lg border bg-white p-4 text-sm text-muted-foreground">Loading job costs…</div>;
   if (!data) return null;
   const materialTotal = items.reduce((sum, item) => sum + Number(item.quantity) * Number(item.unitCost), 0);

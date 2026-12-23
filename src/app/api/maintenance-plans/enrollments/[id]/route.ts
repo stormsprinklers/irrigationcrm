@@ -36,6 +36,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       return badRequestResponse("Cancelled enrollments cannot be updated");
     }
 
+    if(existing.agreementSignedAt)return badRequestResponse("Signed terms cannot be edited");
     const body = await request.json();
 
     const updatingCoreFields =

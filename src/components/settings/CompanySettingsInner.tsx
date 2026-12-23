@@ -601,7 +601,7 @@ export function CompanySettingsInner() {
                 <div className="min-w-0">
                   <p className="text-sm font-medium">Maintenance plans</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    Plan templates, enrollments, recurring billing, and portal maintenance plans.
+                    Plan options, enrollments, recurring billing, and portal maintenance plans.
                     {activeMaintenanceEnrollmentCount > 0
                       ? ` ${activeMaintenanceEnrollmentCount} active enrollment${
                           activeMaintenanceEnrollmentCount === 1 ? "" : "s"

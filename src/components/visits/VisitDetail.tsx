@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { VisitBillingDialog } from "@/components/invoices/VisitBillingDialog";
 import { CustomerVisitPanel } from "@/components/visits/CustomerVisitPanel";
 import { LineItemsSection } from "@/components/visits/LineItemsSection";
+import { MaterialReview } from "./MaterialReview";
 import { VisitProfitSection } from "@/components/visits/VisitProfitSection";
 import { VisitJobCostSection } from "@/components/visits/VisitJobCostSection";
 import { TimeTrackingBar } from "@/components/visits/TimeTrackingBar";
@@ -229,6 +230,7 @@ export function VisitDetail({ visitId }: Props) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reviewing,setReviewing]=useState(false);
   const [timeLoading, setTimeLoading] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -299,10 +301,11 @@ export function VisitDetail({ visitId }: Props) {
     void confirmPayment();
   }, [paymentStatus, sessionId, load]);
 
-  async function handleTimeEvent(type: TimeEvent["type"]) {
+  async function handleTimeEvent(type: TimeEvent["type"], costReport?:unknown) {
+    if(type==="FINISH" && !costReport){setReviewing(true);return}
     setTimeLoading(true);
     try {
-      const payload: Record<string, unknown> = { type };
+      const payload: Record<string, unknown> = { type,costReport };
 
       if (type === "EN_ROUTE") {
         const position = await requestCurrentPosition();
@@ -327,6 +330,7 @@ export function VisitDetail({ visitId }: Props) {
       } else if (type === "EN_ROUTE" && data.eta) {
         toast.success(`ETA updated — arriving in ~${data.eta.minutes} min`);
       }
+      setReviewing(false);
       setVisit(data);
       const timeRes = await fetch(`/api/visits/${visitId}/time`);
       if (timeRes.ok) setTimeEvents(await timeRes.json());
@@ -542,6 +546,7 @@ export function VisitDetail({ visitId }: Props) {
         />
       ) : null}
 
+      {reviewing && <MaterialReview id={visit.id} busy={timeLoading} cancel={()=>setReviewing(false)} submit={data=>handleTimeEvent("FINISH",data)}/>}
       <TimeTrackingBar
         status={visit.status}
         timeEvents={timeEvents}
@@ -698,8 +703,8 @@ export function VisitDetail({ visitId }: Props) {
             ) : null}
           </div>
 
-          {showJobCosts && visit.designExportMetadata?.source === "holiday-lighting-quote" ? <VisitJobCostSection visitId={visit.id} /> : null}
-          {showProfit ? <VisitProfitSection visitId={visit.id} /> : null}
+          {showJobCosts && visit.designExportMetadata?.source === "holiday-lighting-quote" ? <VisitJobCostSection key={visit.status} visitId={visit.id} /> : null}
+          {showProfit ? <VisitProfitSection key={visit.status} visitId={visit.id} /> : null}
 
           <VisitTagsSection visitId={visit.id} tags={visit.tags} onUpdated={load} />
           {canDelete ? (

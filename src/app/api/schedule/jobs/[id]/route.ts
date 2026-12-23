@@ -63,6 +63,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const nextCrewId =
       body.crewId !== undefined ? (body.crewId ? String(body.crewId) : null) : existing.crewId;
 
+    if (body.status === VisitStatus.COMPLETED && existing.status !== VisitStatus.COMPLETED) return NextResponse.json({error:"Use Finish visit to submit the required cost report."},{status:400});
     const nextStatus =
       body.status !== undefined ? (body.status as VisitStatus) : existing.status;
 

@@ -1,3 +1,7 @@
+import {requireCardOnFileOrSetupUrl} from "@/lib/customers/stripe";
+import {getAppBaseUrl} from "@/lib/app-url";
+import {freezeOption} from "@/lib/maintenance-plans/options";
+import type {BillingFrequency} from "@prisma/client";
 import { after, NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { uploadPrivateBlob } from "@/lib/blob/storage";
@@ -191,6 +195,21 @@ export async function POST(request: NextRequest, { params }: Params) {
     return NextResponse.json({ error: "Signature image is invalid or too large" }, { status: 400 });
   }
 
+  const quote=await prisma.estimate.findFirstOrThrow({where:{id:estimateId,companyId,customerId}});
+  if(quote.signedAt||quote.status!=="SENT")return NextResponse.json({error:"This estimate is not available for signature."},{status:409});
+  const offer=quote.planOffer as null|{id:string;revision:string;version:string;seller:string;zones:number;frequency:BillingFrequency};
+  let card:{stripeCustomerId:string;paymentMethodId:string}|undefined;
+  if(offer){
+    if(!quote.propertyId||body.planVersion!==offer.version)return NextResponse.json({error:"Read and accept the latest plan agreement."},{status:400});
+    const available=await prisma.maintenancePlanTemplate.findFirst({where:{id:offer.id,companyId,active:true,updatedAt:new Date(offer.revision)}});
+    if(!available)return NextResponse.json({error:"The plan changed. Request a refreshed estimate."},{status:409});
+    const appUrl=getAppBaseUrl(request.nextUrl.origin);
+    const back=request.headers.get("referer");
+    const returnUrl=back && new URL(back).origin===request.nextUrl.origin?back:undefined;
+    const result=await requireCardOnFileOrSetupUrl({companyId,customerId,appUrl,successUrl:returnUrl,cancelUrl:returnUrl});
+    if(!result.ok)return NextResponse.json({error:result.error,setupUrl:result.setupUrl},{status:409});
+    card=result;
+  }
   const signatureAcceptedAt = new Date();
 
   const blob = await uploadPrivateBlob(
@@ -447,8 +466,18 @@ export async function POST(request: NextRequest, { params }: Params) {
       });
     }
 
+    if(offer && card && quote.propertyId){
+      const {copy}=await freezeOption(tx,quote.companyId,offer.id,offer.zones);
+      await tx.maintenancePlanTemplate.findFirstOrThrow({where:{id:offer.id,companyId:quote.companyId,active:true,updatedAt:new Date(offer.revision)}});
+      await tx.maintenancePlanEnrollment.create({data:{
+        templateId:copy.id,companyId:quote.companyId,customerId:quote.customerId,propertyId:quote.propertyId,
+        saleEstimateId:quote.id,zoneCount:offer.zones,soldById:offer.seller,agreementSignedAt:signatureAcceptedAt,
+        agreementSigner:"Customer signature on estimate "+quote.id,status:"SENT",billingFrequency:offer.frequency,
+        autoRenew:copy.autoRenewDefault,stripeCustomerId:card.stripeCustomerId,stripePaymentMethodId:card.paymentMethodId
+      }});
+    }
     return tx.estimate.update({
-      where: { id: estimateId },
+      where: { id: estimateId,updatedAt:quote.updatedAt,signedAt:null },
       data: {
         signatureBlobUrl: blob.url,
         signedAt: signatureAcceptedAt,

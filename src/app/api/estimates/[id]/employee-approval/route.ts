@@ -16,6 +16,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const { id } = await params;
     const estimate = await prisma.estimate.findFirst({ where: { id, companyId: user.companyId }, include: { options: true, lineItems: true } });
     if (!estimate) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if(estimate.planOffer)return badRequestResponse("Send the estimate for customer signature of the plan agreement.");
     if (estimate.status === "APPROVED" || estimate.status === "CONVERTED" || estimate.signatureBlobUrl || estimate.signedAt) return badRequestResponse("This estimate already has an approval or signature");
     const optionId = typeof body.selectedOptionId === "string" ? body.selectedOptionId : estimate.selectedOptionId ?? (estimate.options.length === 1 ? estimate.options[0]!.id : null);
     if ((estimate.options.length && !optionId) || (optionId && !estimate.options.some((option) => option.id === optionId))) return badRequestResponse("Select an option belonging to this estimate");

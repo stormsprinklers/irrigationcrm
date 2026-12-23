@@ -167,6 +167,7 @@ export function serializePortalInvoice(invoice: {
 }
 
 export function serializePortalEstimate(estimate: {
+  planOffer?:unknown;
   id: string;
   publicToken: string;
   status: string;
@@ -541,6 +542,7 @@ export function serializePortalEstimate(estimate: {
 
   return {
     id: estimate.id,
+    planOffer: estimate.planOffer ? (({name,zones,frequency,amount,terms,version,autoRenew,years})=>({name,zones,frequency,amount,terms,version,autoRenew,years}))(estimate.planOffer as Record<string,unknown>):null,
     estimateNumber: estimate.estimateNumber ?? null,
     publicToken: estimate.publicToken,
     status: estimate.status,

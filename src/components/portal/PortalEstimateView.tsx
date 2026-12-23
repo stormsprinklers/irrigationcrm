@@ -56,6 +56,7 @@ type Estimate = {
   subtotal: number;
   discountTotal: number;
   expiresAt: string | null;
+  planOffer?:{name:string;zones:number;frequency:string;amount:number;terms:string;version:string;autoRenew:boolean;years:number|null}|null;
   signedAt: string | null;
   depositRequired: boolean;
   depositType: string | null;
@@ -180,6 +181,7 @@ export function PortalEstimateView({
   >(null);
   const [cancellationPolicyOpen, setCancellationPolicyOpen] = useState(false);
   const [approvalOpen, setApprovalOpen] = useState(false);
+  const [planVersion,acceptPlan]=useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [holidayPlanOpen, setHolidayPlanOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -492,6 +494,7 @@ export function PortalEstimateView({
     if (staffPreview) return;
     const canvas = canvasRef.current;
     if (!canvas || !estimate) return;
+    if(estimate.planOffer && planVersion!==estimate.planOffer.version)return toast.error("Read and accept the plan agreement first.");
     if (!termsAccepted) {
       toast.error("Please accept the Terms and Conditions before signing");
       return;
@@ -509,7 +512,7 @@ export function PortalEstimateView({
           signature: canvas.toDataURL("image/png"),
           selectedQuoteTier: selectedTier,
           selectedOptionId,
-          acceptedTerms: true,
+          acceptedTerms: true,planVersion,
           leaseContractYears:
             activeOption?.pricingMode === "lease"
               ? activeOption.leaseContractYears ?? 1
@@ -517,6 +520,7 @@ export function PortalEstimateView({
         }),
       });
       const data = await res.json();
+      if(!res.ok && data.setupUrl){window.location.assign(data.setupUrl);return}
       if (!res.ok) throw new Error(data.error ?? "Failed to sign");
       setEstimate(data.estimate);
       setApprovalOpen(false);
@@ -645,8 +649,16 @@ export function PortalEstimateView({
         ),
       })
   );
+  const plan=estimate.planOffer;
+  const planDetails=plan&&<section className="rounded-lg border bg-sky-50 p-4 text-sm">
+    <strong>{plan.name} · {plan.zones} zones · ${Number(plan.amount).toFixed(2)} {plan.frequency.toLowerCase().replaceAll("_"," ")}</strong>
+    <p>Billed separately to your saved card. {plan.years?plan.years+" year term":"Until cancelled"}. {plan.autoRenew?"Renews automatically.":"No automatic renewal."}</p>
+    <p className="my-3 whitespace-pre-wrap">{plan.terms}</p>
+  </section>;
   const approvalControls = (
     <div className="space-y-4">
+      {planDetails}
+      {plan&&<label className="flex gap-2"><input type="checkbox" checked={planVersion===plan.version} onChange={e=>acceptPlan(e.target.checked?plan.version:"")}/>I have read and agree to this plan and authorize the displayed payments. My estimate signature also signs this agreement.</label>}
       <div className="flex items-start gap-3 rounded-lg border border-slate-300 bg-white p-4">
         <Checkbox
           id="estimate-legal-acceptance"
@@ -867,6 +879,7 @@ export function PortalEstimateView({
           </section>
         ) : null}
 
+        {planDetails}
         {(estimate.options?.length ?? 0) > 0 ? (
           <section className="space-y-3">
             <EstimateOptionPresentCards

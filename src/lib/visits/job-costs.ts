@@ -47,6 +47,7 @@ export async function loadVisitJobCosts(companyId: string, visitId: string, now 
     select: {
       id: true,
       designExportMetadata: true,
+      costReports:{orderBy:{submittedAt:"desc"},take:1},
       techTimeSegments: {
         where: { category: TechTimeCategory.WORKING },
         orderBy: { startedAt: "asc" },
@@ -58,18 +59,25 @@ export async function loadVisitJobCosts(companyId: string, visitId: string, now 
   if (!visit) return null;
 
   const metadata = record(visit.designExportMetadata);
-  const materialCostsConfigured = Array.isArray(metadata?.jobCostItems) || Array.isArray(metadata?.contractorCostItems);
-  const items = parseVisitContractorCostItems(visit.designExportMetadata);
+  type Part={id:string;name:string;quantity:number;unitCost:number|null};
+  const snapshot=visit.costReports[0];
+  const actual=(snapshot?.actual ?? []) as Part[];
+  const expected=(snapshot?.expected ?? []) as Part[];
+  const report=snapshot ? [...new Map([...expected,...actual].map(p=>[p.id,p])).values()].map(p=>({
+    ...p,expected:expected.find(x=>x.id===p.id)?.quantity??0,quantity:actual.find(x=>x.id===p.id)?.quantity??0
+  })) : null;
+  const materialCostsConfigured = !!snapshot || Array.isArray(metadata?.jobCostItems) || Array.isArray(metadata?.contractorCostItems);
+  const items = snapshot ? actual.map(p=>({...p,unitCost:p.unitCost??0,total:Math.round(p.quantity*(p.unitCost??0)*100)/100})) : parseVisitContractorCostItems(visit.designExportMetadata);
   const materialCost = Math.round(items.reduce((sum, item) => sum + item.total, 0) * 100) / 100;
   const hoursByUser = new Map<string, { name: string; hours: number; hourlyRate: number | null }>();
 
   for (const segment of visit.techTimeSegments) {
-    const endedAt = segment.endedAt ?? now;
+    const endedAt = segment.endedAt ?? snapshot?.submittedAt ?? now;
     const hours = Math.max(0, endedAt.getTime() - segment.startedAt.getTime()) / 3_600_000;
     const current = hoursByUser.get(segment.userId) ?? {
       name: segment.user.name,
       hours: 0,
-      hourlyRate: effectiveHourlyCost(segment.user),
+      hourlyRate: segment.user.payType==="COMMISSION"?null:effectiveHourlyCost(segment.user),
     };
     current.hours += hours;
     hoursByUser.set(segment.userId, current);
@@ -86,7 +94,7 @@ export async function loadVisitJobCosts(companyId: string, visitId: string, now 
       hoursByUser.set(user.id, {
         name: user.name,
         hours: fallbackHours.get(user.id) ?? 0,
-        hourlyRate: effectiveHourlyCost(user),
+        hourlyRate: user.payType==="COMMISSION"?null:effectiveHourlyCost(user),
       });
     }
   }
@@ -97,7 +105,7 @@ export async function loadVisitJobCosts(companyId: string, visitId: string, now 
     return { userId, name: entry.name, hours, hourlyRate: entry.hourlyRate, cost };
   });
   const laborCost = Math.round(labor.reduce((sum, entry) => sum + (entry.cost ?? 0), 0) * 100) / 100;
-  return { items, materialCostsConfigured, materialCost, labor, laborCost, totalCost: Math.round((materialCost + laborCost) * 100) / 100 };
+  return { report, items, materialCostsConfigured, materialCost, labor, laborCost, totalCost: Math.round((materialCost + laborCost) * 100) / 100 };
 }
 
 export async function saveVisitJobCostItems(params: {

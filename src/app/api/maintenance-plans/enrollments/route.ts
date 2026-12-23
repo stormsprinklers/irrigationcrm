@@ -1,3 +1,4 @@
+import {freezeOption} from "@/lib/maintenance-plans/options";
 import { NextRequest, NextResponse } from "next/server";
 import type { BillingFrequency, UserRole } from "@prisma/client";
 import { badRequestResponse, forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest) {
         where: { id: body.propertyId, companyId: user.companyId, customerId: body.customerId },
       }),
       prisma.maintenancePlanTemplate.findFirst({
-        where: { id: body.templateId, companyId: user.companyId },
+        where: { id: body.templateId, companyId: user.companyId,active:true,sourceOptionId:null },
       }),
     ]);
 
@@ -55,6 +56,8 @@ export async function POST(request: NextRequest) {
     if (!property) return NextResponse.json({ error: "Property not found" }, { status: 404 });
     if (!template) return NextResponse.json({ error: "Template not found" }, { status: 404 });
 
+    const zoneCount=body.zoneCount??template.includedZones;
+    if(!Number.isInteger(zoneCount)||zoneCount<1||zoneCount>10000)return badRequestResponse("Enter a valid zone count");
     const billingFrequency = (body.billingFrequency as BillingFrequency) ?? "ANNUAL";
     if (!template.allowedBillingFrequencies.includes(billingFrequency)) {
       return badRequestResponse("billingFrequency is not allowed for this template");
@@ -97,20 +100,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const enrollment = await prisma.maintenancePlanEnrollment.create({
+    const enrollment = await prisma.$transaction(async tx=>{
+      const {copy,ids}=await freezeOption(tx,user.companyId,template.id,zoneCount);
+      return tx.maintenancePlanEnrollment.create({
       data: {
         companyId: user.companyId,
         customerId: body.customerId,
         propertyId: body.propertyId,
-        templateId: body.templateId,
+        templateId: copy.id,zoneCount,soldById:user.id,
         status: "DRAFT",
         billingFrequency,
         startDate: body.startDate ? new Date(body.startDate) : new Date(),
         autoRenew: body.autoRenew !== undefined ? Boolean(body.autoRenew) : template.autoRenewDefault,
-        selectedAddonIds,
+        selectedAddonIds:selectedAddonIds.map((id:string)=>ids.get(id)!),
         stripeCustomerId: cardCheck.stripeCustomerId,
         stripePaymentMethodId: cardCheck.paymentMethodId,
       },
+    });
     });
 
     const full = await getEnrollment(user.companyId, enrollment.id);

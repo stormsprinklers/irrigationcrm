@@ -1,4 +1,5 @@
 "use client";
+import {computePeriodAmount} from "@/lib/maintenance-plans/billing";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -17,7 +18,7 @@ import type {
   PlanDurationType,
 } from "@prisma/client";
 
-const STEPS = ["Basics", "Visits", "Pricing", "Discounts", "Add-ons", "Cancellation", "Review"] as const;
+const STEPS = ["Pricing & terms", "Visits", "Benefits", "Discounts", "Add-ons", "Cancellation", "Review"] as const;
 
 type VisitDraft = {
   name: string;
@@ -89,14 +90,17 @@ export function TemplateWizard({ templateId, initial }: Props) {
   );
   const [durationYears, setDurationYears] = useState(String(initial?.durationYears ?? 1));
   const [autoRenewDefault, setAutoRenewDefault] = useState(initial?.autoRenewDefault ?? true);
-  const [active, setActive] = useState(initial?.active ?? true);
+  const [includedZones,zones]=useState(String(initial?.includedZones??8));
+  const [extraZonePrice,extra]=useState(String(initial?.extraZonePrice??33));
+  const [saleCommission,commission]=useState(String(initial?.saleCommission??0));
+  const [termsText,terms]=useState(initial?.termsText??"");
   const [allowedFrequencies, setAllowedFrequencies] = useState<BillingFrequency[]>(
-    initial?.allowedBillingFrequencies ?? ["ANNUAL"]
+    initial?.allowedBillingFrequencies ?? ["MONTHLY","ANNUAL"]
   );
   const [visits, setVisits] = useState<VisitDraft[]>(
     initial ? visitsFromTemplate(initial) : defaultVisits()
   );
-  const [basePrice, setBasePrice] = useState(String(initial?.basePrice ?? ""));
+  const [basePrice, setBasePrice] = useState(String(initial?.basePrice ?? 399));
   const [benefits, setBenefits] = useState((initial?.benefits ?? []).join("\n"));
   const [discounts, setDiscounts] = useState<DiscountDraft[]>(
     initial?.discounts.map((d) => ({
@@ -158,7 +162,7 @@ export function TemplateWizard({ templateId, initial }: Props) {
       setStep(0);
       return;
     }
-    if (!basePrice || Number.isNaN(Number(basePrice))) {
+    if (!basePrice || !Number.isFinite(Number(basePrice)) || Number(basePrice)<=0) {
       toast.error("Valid base price is required");
       setStep(2);
       return;
@@ -175,7 +179,9 @@ export function TemplateWizard({ templateId, initial }: Props) {
         name: name.trim(),
         description: description.trim() || null,
         basePrice: Number(basePrice),
-        active,
+        discounts:discounts.filter(d=>d.amount).map(d=>({...d,amount:Number(d.amount)})),
+        addons:addons.filter(a=>a.name&&a.price).map((a,sortOrder)=>({name:a.name,description:a.description,price:Number(a.price),active:a.active,sortOrder})),
+        includedZones:Number(includedZones),extraZonePrice:Number(extraZonePrice),saleCommission:Number(saleCommission),termsText,
         durationType,
         durationYears: durationType === "FIXED_TERM" ? Number(durationYears) || 1 : null,
         allowedBillingFrequencies: allowedFrequencies,
@@ -217,33 +223,6 @@ export function TemplateWizard({ templateId, initial }: Props) {
           return;
         }
 
-        const keptIds = new Set(addons.map((a) => a.id).filter(Boolean) as string[]);
-        const previouslyActive = (initial?.addons ?? []).filter((a) => a.active);
-        for (const existing of previouslyActive) {
-          if (!keptIds.has(existing.id)) {
-            const del = await fetch(
-              `/api/maintenance-plans/templates/${templateId}/addons/${existing.id}`,
-              { method: "DELETE" }
-            );
-            if (!del.ok) {
-              toast.error(`Failed to remove add-on “${existing.name}”`);
-              return;
-            }
-          }
-        }
-        for (const a of addons) {
-          if (a.id || !a.name || !a.price) continue;
-          await fetch(`/api/maintenance-plans/templates/${templateId}/addons`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: a.name,
-              description: a.description || null,
-              price: Number(a.price),
-              active: a.active,
-            }),
-          });
-        }
       } else {
         const res = await fetch("/api/maintenance-plans/templates", {
           method: "POST",
@@ -359,6 +338,9 @@ export function TemplateWizard({ templateId, initial }: Props) {
                   />
                 </div>
               )}
+              <label className="block text-sm font-medium">Annual base price ($)
+                <Input type="number" min="0.01" step="0.01" value={basePrice} onChange={e=>setBasePrice(e.target.value)}/>
+              </label>
               <div>
                 <label className="mb-2 block text-sm font-medium">Billing frequencies</label>
                 <div className="space-y-2">
@@ -368,7 +350,7 @@ export function TemplateWizard({ templateId, initial }: Props) {
                         checked={allowedFrequencies.includes(freq)}
                         onCheckedChange={() => toggleFrequency(freq)}
                       />
-                      {BILLING_FREQUENCY_LABELS[freq]}
+                      {BILLING_FREQUENCY_LABELS[freq]} · {formatCurrency(computePeriodAmount(Number(basePrice),freq,Number(durationYears)||1))}
                     </label>
                   ))}
                 </div>
@@ -377,10 +359,12 @@ export function TemplateWizard({ templateId, initial }: Props) {
                 <Checkbox checked={autoRenewDefault} onCheckedChange={(c) => setAutoRenewDefault(Boolean(c))} />
                 Auto-renew by default
               </label>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={active} onCheckedChange={(c) => setActive(Boolean(c))} />
-                Active
-              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label>Included zones<Input type="number" min="0" value={includedZones} onChange={e=>zones(e.target.value)}/></label>
+                <label>Annual charge per extra zone ($)<Input type="number" min="0" step=".01" value={extraZonePrice} onChange={e=>extra(e.target.value)}/></label>
+                <label>Sales commission ($, staff only)<Input type="number" min="0" step=".01" value={saleCommission} onChange={e=>commission(e.target.value)}/></label>
+              </div>
+              <label className="block">Customer agreement<textarea className="block w-full rounded-md border p-3" rows={7} value={termsText} onChange={e=>terms(e.target.value)} placeholder="Enter the terms customers must read and sign"/></label>
             </>
           )}
 
@@ -407,15 +391,9 @@ export function TemplateWizard({ templateId, initial }: Props) {
                         </div>
                         <div>
                           <label className="mb-1 block text-xs text-muted-foreground">Default month</label>
-                          <Input
-                            type="number"
-                            min={1}
-                            max={12}
-                            value={visit.defaultMonth}
-                            onChange={(e) =>
-                              updateVisit(index, { defaultMonth: Number(e.target.value) })
-                            }
-                          />
+                          <select className="w-full rounded border p-2" value={visit.defaultMonth} onChange={e=>updateVisit(index,{defaultMonth:Number(e.target.value)})}>
+                            {Array.from({length:12},(_,i)=><option key={i} value={i+1}>{new Date(2026,i,1).toLocaleString("en-US",{month:"long"})}</option>)}
+                          </select>
                         </div>
                       </div>
                       <div>
@@ -438,16 +416,6 @@ export function TemplateWizard({ templateId, initial }: Props) {
 
           {step === 2 && (
             <>
-              <div>
-                <label className="mb-1 block text-sm font-medium">Annual base price (USD)</label>
-                <Input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={basePrice}
-                  onChange={(e) => setBasePrice(e.target.value)}
-                />
-              </div>
               <div>
                 <label className="mb-1 block text-sm font-medium">Benefits (one per line)</label>
                 <textarea
@@ -625,7 +593,7 @@ export function TemplateWizard({ templateId, initial }: Props) {
               </p>
               <p>
                 <span className="font-medium">Price:</span>{" "}
-                {basePrice ? formatCurrency(Number(basePrice)) : "—"} / year
+                {basePrice ? formatCurrency(Number(basePrice)) : "—"} / year for up to {includedZones} zones, then {formatCurrency(Number(extraZonePrice))} per extra zone annually
               </p>
               <p>
                 <span className="font-medium">Visits:</span>{" "}
@@ -639,7 +607,10 @@ export function TemplateWizard({ templateId, initial }: Props) {
               </p>
               <p>
                 <span className="font-medium">Billing:</span>{" "}
-                {allowedFrequencies.map((f) => BILLING_FREQUENCY_LABELS[f]).join(", ")}
+                {allowedFrequencies.map(f=>BILLING_FREQUENCY_LABELS[f]+" "+formatCurrency(computePeriodAmount(Number(basePrice),f,Number(durationYears)||1))).join(" · ")}
+              </p>
+              <p>Sales commission (internal) {formatCurrency(Number(saleCommission))}</p>
+              <p className="whitespace-pre-wrap">{termsText||"No additional agreement terms"}
               </p>
               <p>
                 <span className="font-medium">Cancellation fee:</span>{" "}
@@ -666,7 +637,7 @@ export function TemplateWizard({ templateId, initial }: Props) {
           </Button>
         ) : (
           <Button type="button" disabled={saving} onClick={submit}>
-            {saving ? "Saving..." : isEdit ? "Save template" : "Create template"}
+            {saving ? "Saving..." : isEdit ? "Save option" : "Create option"}
           </Button>
         )}
       </div>

@@ -1,3 +1,4 @@
+import {computePeriodAmount} from "./billing";
 import type Stripe from "stripe";
 import { getStripeClient } from "@/lib/stripe/client";
 import type { BillingFrequency } from "@prisma/client";
@@ -11,10 +12,10 @@ const FREQUENCY_LABELS: Record<BillingFrequency, string> = {
   MULTI_YEAR_UPFRONT: "Multi-year upfront",
 };
 
-export async function syncTemplateToStripe(templateId: string) {
+export async function syncTemplateToStripe(templateId: string,addons=0,db=prisma) {
   if (!process.env.STRIPE_SECRET_KEY) return null;
 
-  const template = await prisma.maintenancePlanTemplate.findUnique({
+  const template = await db.maintenancePlanTemplate.findUnique({
     where: { id: templateId },
   });
   if (!template) return null;
@@ -27,7 +28,7 @@ export async function syncTemplateToStripe(templateId: string) {
       name: template.name,
       description: template.description ?? undefined,
       metadata: { templateId: template.id, companyId: template.companyId },
-    });
+    },{idempotencyKey:"plan-product-"+template.id});
     productId = product.id;
   }
 
@@ -35,9 +36,11 @@ export async function syncTemplateToStripe(templateId: string) {
     (template.stripePriceIds as Record<string, string> | null) ?? {};
 
   for (const frequency of template.allowedBillingFrequencies) {
-    if (priceIds[frequency]) continue;
+    const cents=Math.round(computePeriodAmount(toNumber(template.basePrice)+addons,frequency,template.durationYears)*100);
+    const key=frequency+"-"+cents;
+    if(priceIds[key]){priceIds[frequency]=priceIds[key];continue;}
 
-    const unitAmount = Math.round(toNumber(template.basePrice) * 100);
+    const unitAmount = cents;
     let recurring: Stripe.PriceCreateParams.Recurring | undefined;
 
     if (frequency === "MONTHLY") recurring = { interval: "month" };
@@ -55,11 +58,12 @@ export async function syncTemplateToStripe(templateId: string) {
       recurring,
       nickname: `${template.name} — ${FREQUENCY_LABELS[frequency]}`,
       metadata: { templateId: template.id, frequency },
-    });
+    },{idempotencyKey:"plan-price-"+template.id+"-"+key});
+    priceIds[key]=price.id;
     priceIds[frequency] = price.id;
   }
 
-  await prisma.maintenancePlanTemplate.update({
+  await db.maintenancePlanTemplate.update({
     where: { id: templateId },
     data: { stripeProductId: productId, stripePriceIds: priceIds },
   });
@@ -71,26 +75,21 @@ export async function createEnrollmentSubscription(params: {
   enrollmentId: string;
   stripeCustomerId: string;
   priceId: string;
-  paymentMethodId?: string;
+  paymentMethodId: string;
+  start?:number;cancelAt?:number;
 }) {
   const stripe = getStripeClient();
-
-  if (params.paymentMethodId) {
-    await stripe.paymentMethods.attach(params.paymentMethodId, {
-      customer: params.stripeCustomerId,
-    });
-    await stripe.customers.update(params.stripeCustomerId, {
-      invoice_settings: { default_payment_method: params.paymentMethodId },
-    });
-  }
 
   const subscription = await stripe.subscriptions.create({
     customer: params.stripeCustomerId,
     items: [{ price: params.priceId }],
     metadata: { enrollmentId: params.enrollmentId },
-    payment_behavior: "default_incomplete",
-    expand: ["latest_invoice.payment_intent"],
-  });
+    default_payment_method:params.paymentMethodId,
+    payment_behavior:"error_if_incomplete",
+    trial_end:params.start,
+    cancel_at:params.cancelAt,
+    expand:["latest_invoice"],
+  },{idempotencyKey:"plan-enrollment-"+params.enrollmentId});
 
   return subscription;
 }

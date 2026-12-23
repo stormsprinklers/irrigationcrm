@@ -158,6 +158,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: assignmentError }, { status: 400 });
     }
 
+    if (body.status === VisitStatus.COMPLETED && existing.status !== VisitStatus.COMPLETED) return NextResponse.json({error:"Use Finish visit to submit the required cost report."},{status:400});
     if (body.status === VisitStatus.COMPLETED) {
       const checklistError = await assertVisitCanComplete(id, user.companyId);
       if (checklistError) {

@@ -9,12 +9,10 @@ import { DueForBillingCard } from "@/components/maintenance-plans/DueForBillingC
 import { LatePaymentAlert } from "@/components/maintenance-plans/LatePaymentAlert";
 import { PlanSummaryCard } from "@/components/maintenance-plans/PlanSummaryCard";
 import { RecurringRevenueCard } from "@/components/maintenance-plans/RecurringRevenueCard";
-import { SmartIrrigationPanel } from "@/components/maintenance-plans/SmartIrrigationPanel";
 import { UnscheduledVisitsCard } from "@/components/maintenance-plans/UnscheduledVisitsCard";
 import { ContentArea } from "@/components/layout/ContentArea";
 import { PageHeader } from "@/components/layout/PageHeader";
 import {
-  useIrrigationFeatures,
   useMaintenancePlansFeatures,
 } from "@/components/layout/CompanyBrandProvider";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +27,6 @@ import { isBillingPeriodLate } from "@/lib/maintenance-plans/late-payment";
 import type { DashboardDTO } from "@/lib/maintenance-plans/types";
 
 export default function MaintenancePlansPage() {
-  const { enabled: irrigationEnabled } = useIrrigationFeatures();
   const { enabled: maintenanceEnabled } = useMaintenancePlansFeatures();
   const [dashboard, setDashboard] = useState<DashboardDTO | null>(null);
   const [billingRows, setBillingRows] = useState<BillingRowDisplay[]>([]);
@@ -175,7 +172,7 @@ export default function MaintenancePlansPage() {
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0">
-              <CardTitle className="text-base font-semibold">Plan templates</CardTitle>
+              <CardTitle className="text-base font-semibold">Plan Options</CardTitle>
               <Button variant="ghost" size="icon" className="h-8 w-8" asChild>
                 <Link href="/maintenance-plans/templates/new">
                   <Plus className="h-4 w-4" />
@@ -185,7 +182,7 @@ export default function MaintenancePlansPage() {
             <CardContent>
               {dashboard && dashboard.templates.length > 0 ? (
                 <ul className="space-y-2">
-                  {dashboard.templates.slice(0, 4).map((t) => (
+                  {dashboard.templates.map((t) => (
                     <li key={t.id} className="flex items-center justify-between text-sm">
                       <Link
                         href={`/maintenance-plans/templates/${t.id}`}
@@ -193,20 +190,20 @@ export default function MaintenancePlansPage() {
                       >
                         {t.name}
                       </Link>
-                      <span className="text-muted-foreground">{formatCurrency(t.basePrice)}/yr</span>
+                      <span className="text-muted-foreground">{t.active ? formatCurrency(t.basePrice)+"/yr" : "Inactive"} · {t.activeCustomers} active customers</span>
                     </li>
                   ))}
                 </ul>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Create reusable templates for common maintenance plans.
+                  Create reusable plan options for common maintenance plans.
                 </p>
               )}
               <Link
                 href="/maintenance-plans/templates"
                 className="mt-3 inline-block text-sm text-primary hover:underline"
               >
-                View all templates
+                View all options
               </Link>
             </CardContent>
           </Card>
@@ -219,11 +216,7 @@ export default function MaintenancePlansPage() {
             <UnscheduledVisitsCard />
           </div>
 
-          {irrigationEnabled ? (
-            <div className="lg:col-span-2">
-              <SmartIrrigationPanel />
-            </div>
-          ) : null}
+
         </div>
       )}
     </ContentArea>

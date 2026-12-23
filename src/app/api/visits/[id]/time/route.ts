@@ -1,3 +1,4 @@
+import {materialReview,validateReport} from "@/lib/visits/material-report";
 import { expireEnRouteVisits } from "@/lib/visits/en-route-timeout";
 import { NextRequest, NextResponse } from "next/server";
 import { TimeEventType, VisitStatus } from "@prisma/client";
@@ -52,7 +53,7 @@ function parseOrigin(body: Record<string, unknown>) {
 
 export async function POST(request: NextRequest, { params }: Params) {
   try {
-    const user = await requireSessionUser();
+    const user = await requireSessionUser(request);
     const { id } = await params;
     await expireEnRouteVisits(user.companyId, id);
     const visit = await prisma.visit.findFirst({
@@ -149,14 +150,17 @@ export async function POST(request: NextRequest, { params }: Params) {
       }
     }
 
-    await prisma.visitTimeEvent.create({
-      data: { visitId: id, userId: user.id, type },
+    const error = await prisma.$transaction(async tx=>{
+      const report = type === "FINISH" ? validateReport(await materialReview(tx,user.companyId,id),body.costReport) : null;
+      if(type==="FINISH" && !report) return "Review the latest materials and submit a cost report before finishing.";
+      const changed = await tx.visit.updateMany({where:{id,companyId:user.companyId,status:visit.status,
+        ...(report ? {NOT:{status:VisitStatus.COMPLETED}} : {})}, data:visitUpdate});
+      if(!changed.count)return "Visit status changed. Refresh the visit.";
+      if(report) await tx.visitCostReport.create({data:{visitId:id,submittedBy:user.id,...report}});
+      await tx.visitTimeEvent.create({data:{visitId:id,userId:user.id,type}});
+      return null;
     });
-
-    await prisma.visit.update({
-      where: { id },
-      data: visitUpdate,
-    });
+    if(error)return badRequestResponse(error);
 
     let trackUrl: string | null = null;
     if (type === TimeEventType.EN_ROUTE) {
@@ -230,9 +234,9 @@ export async function POST(request: NextRequest, { params }: Params) {
   }
 }
 
-export async function GET(_request: NextRequest, { params }: Params) {
+export async function GET(request: NextRequest, { params }: Params) {
   try {
-    const user = await requireSessionUser();
+    const user = await requireSessionUser(request);
     const { id } = await params;
     await expireEnRouteVisits(user.companyId, id);
     const events = await prisma.visitTimeEvent.findMany({

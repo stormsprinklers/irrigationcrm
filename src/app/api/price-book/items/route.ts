@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
     if (!category) return NextResponse.json({ error: "Category not found" }, { status: 404 });
 
     const type = (body.type ?? category.type) as PriceBookItemType;
-    const pricingMode = (body.pricingMode ?? "CALCULATED") as PriceBookPricingMode;
+    const pricingMode = (body.pricingMode ?? "MANUAL") as PriceBookPricingMode;
 
     const item = await prisma.priceBookItem.create({
       data: {
@@ -63,6 +63,7 @@ export async function POST(request: NextRequest) {
         difficultyLevel: type === "SERVICE" ? body.difficultyLevel ?? null : null,
         imageUrl: body.imageUrl ?? null,
         unitPrice: Number(body.unitPrice ?? 0),
+        otherDirectCost: body.otherDirectCost == null ? null : Number(body.otherDirectCost),
         unitCost: body.unitCost != null ? Number(body.unitCost) : null,
         unit: body.unit ?? "each",
         taxable: Boolean(body.taxable),

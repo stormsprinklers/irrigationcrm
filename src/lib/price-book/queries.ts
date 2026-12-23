@@ -1,3 +1,4 @@
+import { computeItemUnitCost } from "./pricing";
 import type { PriceBookItemType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { computeItemBreakdown } from "@/lib/price-book/pricing";
@@ -52,7 +53,7 @@ export async function serializeItem(
     };
   }>
 ) {
-  const computed = await computeItemBreakdown(item);
+  const computed = item.type === "SERVICE" ? await computeItemBreakdown(item) : null;
 
   return {
     id: item.id,
@@ -64,7 +65,8 @@ export async function serializeItem(
     difficultyLevel: item.difficultyLevel,
     imageUrl: item.imageUrl,
     unitPrice: toNumber(item.unitPrice),
-    unitCost: item.unitCost != null ? toNumber(item.unitCost) : null,
+    unitCost: await computeItemUnitCost(item),
+    otherDirectCost: item.otherDirectCost == null ? null : Number(item.otherDirectCost),
     unit: item.unit,
     taxable: item.taxable,
     markupEnabled: item.markupEnabled,
@@ -253,15 +255,13 @@ export async function upsertItemMaterials(
   serviceItemId: string,
   materials: Array<{ materialItemId: string; quantity: number }>
 ) {
-  await prisma.priceBookServiceMaterial.deleteMany({ where: { serviceItemId } });
-  if (materials.length === 0) return;
-  await prisma.priceBookServiceMaterial.createMany({
-    data: materials.map((m) => ({
-      serviceItemId,
-      materialItemId: m.materialItemId,
-      quantity: m.quantity,
-    })),
-  });
+  const service = await prisma.priceBookItem.findUniqueOrThrow({where:{id:serviceItemId},select:{category:{select:{companyId:true}}}});
+  const valid = await prisma.priceBookItem.count({where:{category:{companyId:service.category.companyId},type:"MATERIAL",id:{in:materials.map(m=>m.materialItemId)}}});
+  if(valid!==materials.length || materials.some(m=>!Number.isFinite(m.quantity)||m.quantity<=0)) throw Error("Invalid or duplicate material");
+  await prisma.$transaction([
+    prisma.priceBookServiceMaterial.deleteMany({where:{serviceItemId}}),
+    prisma.priceBookServiceMaterial.createMany({data:materials.map(({materialItemId,quantity})=>({serviceItemId,materialItemId,quantity}))})
+  ]);
 }
 
 export async function listLaborRates(companyId: string) {

@@ -34,6 +34,9 @@ export async function GET(request: NextRequest, { params }: Params) {
     const showRates = canViewProfitMargins(user.role);
     return NextResponse.json({
       ...costs,
+      submitted:!!costs.report,
+      report:showRates?costs.report:null,
+      ...(costs.report&&!showRates?{items:[],materialCost:null}:{}),
       labor: costs.labor.map((entry) => showRates ? entry : { ...entry, hourlyRate: null, cost: null }),
       laborCost: showRates ? costs.laborCost : null,
       totalCost: showRates ? costs.totalCost : null,
@@ -50,6 +53,8 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const { id } = await params;
     const denied = await authorizeVisit(user, id);
     if (denied) return denied;
+    const costs = await loadVisitJobCosts(user.companyId,id);
+    if(costs?.report) return NextResponse.json({error:"This visit has a submitted cost report."},{status:409});
     const body = await request.json();
     const items = parseVisitContractorCostItems({ jobCostItems: body.items });
     const saved = await saveVisitJobCostItems({

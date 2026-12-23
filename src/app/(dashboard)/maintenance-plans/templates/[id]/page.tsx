@@ -15,10 +15,10 @@ export default async function EditMaintenancePlanTemplatePage({ params }: Props)
       <Button variant="ghost" size="sm" className="-ml-2 mb-2" asChild>
         <Link href="/maintenance-plans/templates">
           <ArrowLeft className="h-4 w-4" />
-          Templates
+          Plan Options
         </Link>
       </Button>
-      <PageHeader breadcrumb={["Maintenance Plans", "Templates", "Edit"]} title="Edit template" />
+      <PageHeader breadcrumb={["Maintenance Plans", "Plan Options", "Edit"]} title="Edit plan option" />
       <EditTemplateClient templateId={id} />
     </ContentArea>
   );

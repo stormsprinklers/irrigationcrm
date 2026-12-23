@@ -1,4 +1,5 @@
 "use client";
+import {annualPrice,computePeriodAmount} from "@/lib/maintenance-plans/billing";
 
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
@@ -24,6 +25,7 @@ export function EnrollPlanModal({ customerId, properties, open, onClose, onEnrol
   const [templates, setTemplates] = useState<MaintenancePlanTemplateDTO[]>([]);
   const [propertyId, setPropertyId] = useState("");
   const [templateId, setTemplateId] = useState("");
+  const [zoneCount,setZones]=useState(8);
   const [billingFrequency, setBillingFrequency] = useState<BillingFrequency>("ANNUAL");
   const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [autoRenew, setAutoRenew] = useState(true);
@@ -58,7 +60,7 @@ export function EnrollPlanModal({ customerId, properties, open, onClose, onEnrol
 
   useEffect(() => {
     if (selectedTemplate) {
-      setBillingFrequency(selectedTemplate.allowedBillingFrequencies[0] ?? "ANNUAL");
+      setBillingFrequency(selectedTemplate.allowedBillingFrequencies.includes("MONTHLY")?"MONTHLY":selectedTemplate.allowedBillingFrequencies[0] ?? "ANNUAL");
       setAutoRenew(selectedTemplate.autoRenewDefault);
       setSelectedAddonIds([]);
     }
@@ -85,7 +87,7 @@ export function EnrollPlanModal({ customerId, properties, open, onClose, onEnrol
         body: JSON.stringify({
           customerId,
           propertyId,
-          templateId,
+          templateId,zoneCount,
           billingFrequency,
           startDate,
           autoRenew,
@@ -146,14 +148,14 @@ export function EnrollPlanModal({ customerId, properties, open, onClose, onEnrol
           </div>
 
           <div>
-            <label className="mb-1 block text-sm font-medium">Plan template</label>
+            <label className="mb-1 block text-sm font-medium">Plan option</label>
             <select
               className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
               value={templateId}
-              onChange={(e) => setTemplateId(e.target.value)}
+              onChange={(e) => {setTemplateId(e.target.value);setZones(templates.find(t=>t.id===e.target.value)?.includedZones||1)}}
               required
             >
-              <option value="">Select template</option>
+              <option value="">Select option</option>
               {templates.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name} — {formatCurrency(t.basePrice)}/yr
@@ -162,7 +164,7 @@ export function EnrollPlanModal({ customerId, properties, open, onClose, onEnrol
             </select>
             {templates.length === 0 && (
               <p className="mt-1 text-xs text-muted-foreground">
-                No active plan templates. Create one under Maintenance Plans first.
+                No active plan options. Create one under Maintenance Plans first.
               </p>
             )}
           </div>
@@ -170,6 +172,7 @@ export function EnrollPlanModal({ customerId, properties, open, onClose, onEnrol
           {selectedTemplate && (
             <>
               <div>
+                <label>Property zones<input required type="number" className="mb-3 block w-full rounded border p-2" min="1" value={zoneCount} onChange={e=>setZones(Number(e.target.value))}/></label>
                 <label className="mb-1 block text-sm font-medium">Billing frequency</label>
                 <select
                   className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
@@ -178,7 +181,7 @@ export function EnrollPlanModal({ customerId, properties, open, onClose, onEnrol
                 >
                   {selectedTemplate.allowedBillingFrequencies.map((freq) => (
                     <option key={freq} value={freq}>
-                      {BILLING_FREQUENCY_LABELS[freq]}
+                      {BILLING_FREQUENCY_LABELS[freq]} · {formatCurrency(computePeriodAmount(annualPrice(selectedTemplate,zoneCount)+selectedTemplate.addons.filter(x=>selectedAddonIds.includes(x.id)).reduce((s,x)=>s+x.price,0),freq,selectedTemplate.durationYears))}
                     </option>
                   ))}
                 </select>

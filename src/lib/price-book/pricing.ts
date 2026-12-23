@@ -1,3 +1,4 @@
+import { targetCost } from "./target";
 import type { MaterialMarkupTier, PriceBookItem, PriceBookPricingMode, LaborRate } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { computeLineItemTotal, toNumber } from "@/lib/visits/totals";
@@ -211,23 +212,17 @@ export async function recalculateItemPrice(itemId: string) {
     return prisma.priceBookItem.update({
       where: { id: itemId },
       data: {
-        unitPrice: computed.unitPrice,
         lastCalculatedPrice: computed.unitPrice,
       },
     });
   }
 
-  if (item.pricingMode !== "CALCULATED") return item;
-
-  const computed = await computeItemBreakdown(item);
-  if (!computed) return item;
-
+  if (item.type !== "SERVICE") return item;
+  const unitCost = await computeItemUnitCost(item);
+  const suggestion = item.pricingMode === "CALCULATED" ? await computeItemBreakdown(item) : null;
   return prisma.priceBookItem.update({
     where: { id: itemId },
-    data: {
-      unitPrice: computed.unitPrice,
-      lastCalculatedPrice: computed.unitPrice,
-    },
+    data: { unitCost, ...(suggestion ? {lastCalculatedPrice:suggestion.unitPrice} : {}) }
   });
 }
 
@@ -235,7 +230,6 @@ export async function recalculateCalculatedServicesForCompany(companyId: string)
   const items = await prisma.priceBookItem.findMany({
     where: {
       type: "SERVICE",
-      pricingMode: "CALCULATED",
       category: { companyId },
       active: true,
     },
@@ -265,7 +259,7 @@ export async function recalculateMarkedUpMaterialsForCompany(companyId: string) 
 
 export async function recalculateCalculatedServicesUsingLaborRate(laborRateId: string) {
   const items = await prisma.priceBookItem.findMany({
-    where: { laborRateId, pricingMode: "CALCULATED", active: true },
+    where: { laborRateId },
     select: { id: true },
   });
   for (const item of items) {
@@ -280,10 +274,7 @@ export async function recalculateCalculatedServicesUsingMaterial(materialItemId:
   });
   const serviceIds = [...new Set(links.map((l) => l.serviceItemId))];
   for (const id of serviceIds) {
-    const item = await prisma.priceBookItem.findUnique({ where: { id } });
-    if (item?.pricingMode === "CALCULATED") {
-      await recalculateItemPrice(id);
-    }
+    await recalculateItemPrice(id);
   }
 }
 
@@ -294,22 +285,11 @@ export async function computeItemUnitCost(
     return item.unitCost != null ? toNumber(item.unitCost) : null;
   }
 
-  if (item.pricingMode === "CALCULATED") {
-    const hours = item.laborHours != null ? toNumber(item.laborHours) : 0;
-    let laborCost = 0;
-    if (item.laborRatePreset && hours > 0) {
-      laborCost = roundMoney(toNumber(item.laborRatePreset.hourlyCost) * hours);
-    } else if (item.laborRate != null && hours > 0) {
-      laborCost = roundMoney(toNumber(item.laborRate) * hours);
-    }
-
-    let materialsCost = 0;
-    for (const link of item.serviceMaterials) {
-      const cost = link.materialItem.unitCost != null ? toNumber(link.materialItem.unitCost) : 0;
-      materialsCost += cost * toNumber(link.quantity);
-    }
-
-    return roundMoney(laborCost + materialsCost);
+  if (item.serviceMaterials.length || Number(item.laborHours) || item.otherDirectCost != null) {
+    return targetCost(Number(item.laborHours), item.laborRatePreset ? Number(item.laborRatePreset.hourlyCost) : null,
+      Number(item.otherDirectCost), item.serviceMaterials.map(link => ({
+        quantity:Number(link.quantity), cost:link.materialItem.unitCost == null ? null : Number(link.materialItem.unitCost)
+      }))).total;
   }
 
   return item.unitCost != null ? toNumber(item.unitCost) : null;
@@ -325,7 +305,7 @@ export async function buildLineItemFromPriceBook(companyId: string, itemId: stri
   if (!computed) throw new Error("Unable to price item");
 
   const unitPrice =
-    item.pricingMode === "MANUAL" ? toNumber(item.unitPrice) : computed.unitPrice;
+    toNumber(item.unitPrice);
   const unitCost = await computeItemUnitCost(item);
 
   return {

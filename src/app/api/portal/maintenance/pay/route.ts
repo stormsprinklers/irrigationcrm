@@ -11,7 +11,6 @@ import {
 } from "@/lib/portal/auth";
 import { portalFeatureEnabled } from "@/lib/portal/permissions";
 import { recordMaintenanceInvoicePayment } from "@/lib/maintenance-plans/discounts";
-import { createEnrollmentSubscription, syncTemplateToStripe } from "@/lib/maintenance-plans/stripe-sync";
 import { prisma } from "@/lib/prisma";
 import { getStripeClient } from "@/lib/stripe/client";
 import { toNumber } from "@/lib/visits/totals";
@@ -55,7 +54,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Enrollment not found" }, { status: 404 });
   }
 
+  if(enrollment.stripeSubscriptionId)return NextResponse.json({error:"This plan is billed by Stripe. Use the subscription invoice."},{status:409});
+  if(!["ACTIVE","EXPIRING_SOON","PENDING_RENEWAL"].includes(enrollment.status))return NextResponse.json({error:"Plan is not active"},{status:409});
   const requestedFrequency = body.billingFrequency;
+  if(enrollment.agreementSignedAt&&requestedFrequency&&requestedFrequency!==enrollment.billingFrequency)return NextResponse.json({error:"Frequency is fixed by the signed agreement."},{status:409});
   if (
     requestedFrequency &&
     !enrollment.template.allowedBillingFrequencies.includes(requestedFrequency)
@@ -185,40 +187,6 @@ export async function POST(request: NextRequest) {
     });
     paidAmount += amount;
     paidIds.push(period.id);
-  }
-
-  // Best-effort: align Stripe subscription with chosen frequency.
-  if (nextFrequency !== "MULTI_YEAR_UPFRONT") {
-    try {
-      const synced = await syncTemplateToStripe(enrollment.templateId);
-      const priceId = synced?.priceIds?.[nextFrequency];
-      if (priceId) {
-        if (enrollment.stripeSubscriptionId) {
-          const sub = await stripe.subscriptions.retrieve(enrollment.stripeSubscriptionId);
-          const itemId = sub.items.data[0]?.id;
-          if (itemId) {
-            await stripe.subscriptions.update(enrollment.stripeSubscriptionId, {
-              items: [{ id: itemId, price: priceId }],
-              proration_behavior: "none",
-              default_payment_method: paymentMethodId,
-            });
-          }
-        } else {
-          const subscription = await createEnrollmentSubscription({
-            enrollmentId: enrollment.id,
-            stripeCustomerId,
-            priceId,
-            paymentMethodId,
-          });
-          await prisma.maintenancePlanEnrollment.update({
-            where: { id: enrollment.id },
-            data: { stripeSubscriptionId: subscription.id },
-          });
-        }
-      }
-    } catch (err) {
-      console.error("[portal] subscription sync after pay failed", err);
-    }
   }
 
   return NextResponse.json({

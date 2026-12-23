@@ -1,3 +1,7 @@
+export function annualPrice(plan:{basePrice:unknown;includedZones:number;extraZonePrice:unknown},zones:number){
+  return (Math.round(Number(plan.basePrice)*100)+Math.max(0,zones-plan.includedZones)*Math.round(Number(plan.extraZonePrice)*100))/100;
+}
+
 import type { BillingFrequency } from "@prisma/client";
 
 export function addMonths(date: Date, months: number) {
@@ -30,9 +34,9 @@ export function frequencyMonths(frequency: BillingFrequency): number {
 export function computePeriodAmount(basePrice: number, frequency: BillingFrequency, durationYears?: number | null) {
   switch (frequency) {
     case "MONTHLY":
-      return basePrice / 12;
+      return Math.round(basePrice*100/12)/100;
     case "QUARTERLY":
-      return basePrice / 4;
+      return Math.round(basePrice*100/4)/100;
     case "ANNUAL":
       return basePrice;
     case "MULTI_YEAR_UPFRONT":

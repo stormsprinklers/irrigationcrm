@@ -60,6 +60,7 @@ export type PriceBookItemDTO = {
   difficultyLevel: number | null;
   imageUrl: string | null;
   unitPrice: number;
+  otherDirectCost?: number | null;
   unitCost: number | null;
   unit: string;
   taxable: boolean;

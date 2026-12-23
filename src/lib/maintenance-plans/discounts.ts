@@ -1,3 +1,4 @@
+import type {Prisma} from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordInvoicePayment } from "@/lib/invoices/record-payment";
 import { nextInvoiceNumber } from "@/lib/visits/queries";
@@ -53,8 +54,8 @@ export async function recordMaintenanceInvoicePayment(params: {
   billingPeriodId: string;
   amount: number;
   stripePaymentIntentId?: string | null;
-}) {
-  const period = await prisma.maintenancePlanBillingPeriod.findFirst({
+},db:Prisma.TransactionClient=prisma) {
+  const period = await db.maintenancePlanBillingPeriod.findFirst({
     where: { id: params.billingPeriodId, enrollmentId: params.enrollmentId },
     include: { invoice: { select: { id: true, status: true } } },
   });
@@ -71,7 +72,7 @@ export async function recordMaintenanceInvoicePayment(params: {
       amount: params.amount,
       stripePaymentIntentId: params.stripePaymentIntentId,
     });
-    await prisma.maintenancePlanBillingPeriod.update({
+    await db.maintenancePlanBillingPeriod.update({
       where: { id: period.id },
       data: {
         status: "PAID",
@@ -79,15 +80,15 @@ export async function recordMaintenanceInvoicePayment(params: {
         stripePaymentIntentId: params.stripePaymentIntentId ?? period.stripePaymentIntentId,
       },
     });
-    return prisma.invoice.findUnique({ where: { id: existingInvoice.id } });
+    return db.invoice.findUnique({ where: { id: existingInvoice.id } });
   }
 
-  const company = await prisma.company.findUnique({ where: { id: params.companyId } });
+  const company = await db.company.findUnique({ where: { id: params.companyId } });
   if (!company) return null;
 
   const invoiceNumber = await nextInvoiceNumber(params.companyId);
 
-  const invoice = await prisma.invoice.create({
+  const invoice = await db.invoice.create({
     data: {
       ...createPublicCapability(),
       companyId: params.companyId,
@@ -118,7 +119,7 @@ export async function recordMaintenanceInvoicePayment(params: {
     },
   });
 
-  await prisma.maintenancePlanBillingPeriod.update({
+  await db.maintenancePlanBillingPeriod.update({
     where: { id: params.billingPeriodId },
     data: {
       status: "PAID",

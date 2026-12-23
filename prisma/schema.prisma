@@ -3390,6 +3390,7 @@ model CrewMember {
 }
 
 model Visit {
+  costReports VisitCostReport[]
   id                     String      @id @default(cuid())
   companyId              String
   customerId             String?
@@ -3489,6 +3490,17 @@ model VisitAssignee {
 
   @@id([visitId, userId])
   @@index([userId])
+}
+
+model VisitCostReport {
+  id String @id @default(cuid())
+  visitId String
+  visit Visit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  submittedBy String
+  submittedAt DateTime @default(now())
+  expected Json
+  actual Json
+  @@index([visitId, submittedAt])
 }
 
 model VisitTimeEvent {
@@ -3793,6 +3805,7 @@ model PriceBookCategory {
 }
 
 model PriceBookItem {
+  otherDirectCost Decimal? @db.Decimal(10, 2)
   id                  String               @id @default(cuid())
   categoryId          String
   type                PriceBookItemType    @default(SERVICE)
@@ -3878,6 +3891,7 @@ model PriceBookServiceMaterial {
 }
 
 model Estimate {
+  planOffer Json?
   id                   String         @id @default(cuid())
   companyId            String
   customerId           String
@@ -4148,6 +4162,10 @@ model Payment {
 }
 
 model MaintenancePlanTemplate {
+  sourceOptionId String?
+  includedZones Int @default(8)
+  extraZonePrice Decimal @default(0) @db.Decimal(10,2)
+  saleCommission Decimal @default(0) @db.Decimal(10,2)
   id                        String              @id @default(cuid())
   companyId                 String
   name                      String
@@ -4224,6 +4242,11 @@ model MaintenancePlanDiscount {
 }
 
 model MaintenancePlanEnrollment {
+  zoneCount Int?
+  soldById String?
+  agreementSigner String?
+  agreementSignedAt DateTime?
+  saleEstimateId String? @unique
   id                     String           @id @default(cuid())
   companyId              String
   customerId             String
@@ -4279,6 +4302,7 @@ model MaintenancePlanVisit {
 }
 
 model MaintenancePlanBillingPeriod {
+  stripeInvoiceId String? @unique
   id                    String              @id @default(cuid())
   enrollmentId          String
   periodStart           DateTime

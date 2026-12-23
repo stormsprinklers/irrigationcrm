@@ -1,6 +1,7 @@
 "use client";
+import { targetCost } from "@/lib/price-book/target";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Sparkles, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,7 @@ const emptyForm = {
   laborRateId: "",
   laborHours: "",
   trackMaterials: false,
-  pricingMode: "CALCULATED" as "MANUAL" | "CALCULATED",
+  pricingMode: "MANUAL" as "MANUAL" | "CALCULATED",
   imageUrl: "",
 };
 
@@ -85,7 +86,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
       .catch(() => setFlatRateEnabled(false));
     fetch("/api/settings/price-book/labor-rates")
       .then((r) => r.json())
-      .then(setLaborRates)
+      .then(rows=>setLaborRates(Array.isArray(rows)?rows:[]))
       .catch(() => setLaborRates([]));
   }, [open, type, categoryId, item?.categoryId]);
 
@@ -98,7 +99,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
         sku: item.sku ?? "",
         difficultyLevel: item.difficultyLevel?.toString() ?? "",
         unitPrice: String(item.unitPrice),
-        unitCost: item.unitCost != null ? String(item.unitCost) : "",
+        unitCost: String((type === "SERVICE" && (item.materials?.length || item.laborHours || item.otherDirectCost != null) ? item.otherDirectCost : item.unitCost) ?? ""),
         unit: item.unit,
         taxable: item.taxable,
         markupEnabled: item.markupEnabled,
@@ -122,18 +123,13 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
 
   useEffect(() => {
     if (!open || type !== "SERVICE") return;
-    fetch("/api/price-book/items?type=MATERIAL")
+    fetch("/api/price-book/items?type=MATERIAL&activeOnly=false")
       .then((r) => r.json())
-      .then(setMaterials)
+      .then(rows=>setMaterials(Array.isArray(rows)?rows:[]))
       .catch(() => setMaterials([]));
   }, [open, type]);
 
   const breakdown = item?.priceBreakdown;
-
-  const computedTotal = useMemo(() => {
-    if (type !== "SERVICE" || form.pricingMode !== "CALCULATED") return null;
-    return breakdown?.total ?? null;
-  }, [type, form.pricingMode, breakdown?.total]);
 
   if (!open) return null;
 
@@ -212,7 +208,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
         difficultyLevel: type === "SERVICE" && form.difficultyLevel ? Number(form.difficultyLevel) : null,
         imageUrl: form.imageUrl || null,
         unitPrice: Number(form.unitPrice || 0),
-        unitCost: form.unitCost ? Number(form.unitCost) : null,
+        ...(type === "SERVICE" ? { otherDirectCost: form.unitCost === "" ? null : Number(form.unitCost), unitCost:null } : {unitCost: form.unitCost ? Number(form.unitCost) : null}),
         unit: form.unit || "each",
         taxable: form.taxable,
         markupEnabled: form.markupEnabled,
@@ -257,11 +253,17 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
     setSelectedMaterials((prev) => [...prev, { materialItemId: "", quantity: "1" }]);
   }
 
-  const priceReadOnly = type === "SERVICE" && flatRateEnabled && form.pricingMode === "CALCULATED";
+  const rate = laborRates.find(r=>r.id===form.laborRateId);
+  const parts = selectedMaterials.map(row=>({quantity:Number(row.quantity), cost:materials.find(m=>m.id===row.materialItemId)?.unitCost}));
+  const target = targetCost(Number(form.laborHours),rate?.hourlyCost,Number(form.unitCost),parts);
+  const format = (n:number|null) => n == null ? "Missing cost" : "$"+n.toFixed(2);
+  const price = Number(form.unitPrice);
+  const totalCost = parts.some(p=>p.quantity>0) || Number(form.laborHours)>0 || form.unitCost!=="" ? target.total : null;
+  const profit = totalCost == null ? null : price-totalCost;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-lg border bg-background p-6 shadow-lg">
+      <div className="max-h-[90vh] w-full min-w-0 max-w-3xl overflow-y-auto [&_*]:min-w-0 [&_select]:max-w-full [&_label]:flex-wrap [overflow-wrap:anywhere] rounded-lg border bg-background p-6 shadow-lg">
         <h2 className="text-lg font-semibold">
           {item ? "Edit" : "Add"} {type === "SERVICE" ? "service" : "material"}
         </h2>
@@ -378,19 +380,18 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
             </div>
             <div>
               <label className="mb-1 block text-sm font-medium">
-                Price {priceReadOnly ? "(calculated)" : ""}
+                Selling price
               </label>
               <Input
                 type="number"
                 min="0"
                 step="0.01"
-                value={priceReadOnly && computedTotal != null ? String(computedTotal) : form.unitPrice}
-                readOnly={priceReadOnly}
+                value={form.unitPrice}
                 onChange={(e) => setForm((p) => ({ ...p, unitPrice: e.target.value }))}
               />
             </div>
             <div>
-              <label className="mb-1 block text-sm font-medium">Cost</label>
+              <label className="mb-1 block text-sm font-medium">{type === "SERVICE" ? "Other direct cost" : "Cost"}</label>
               <Input
                 type="number"
                 min="0"
@@ -412,7 +413,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
                 checked={form.markupEnabled}
                 onCheckedChange={(c) => setForm((p) => ({ ...p, markupEnabled: Boolean(c) }))}
               />
-              Use material markups (tier pricing from cost)
+              Use tier markup in service price suggestions
             </label>
           )}
 
@@ -425,7 +426,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
                     setForm((p) => ({ ...p, pricingMode: c ? "MANUAL" : "CALCULATED" }))
                   }
                 />
-                Manual price override
+                Hide suggested pricing (selling price stays independent)
               </label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -438,7 +439,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
                     <option value="">Select rate</option>
                     {laborRates.map((rate) => (
                       <option key={rate.id} value={rate.id}>
-                        {rate.name} (${rate.hourlyPrice}/hr)
+                        {rate.name} (${rate.hourlyCost}/hr cost)
                         {rate.isDefault ? " · default" : ""}
                       </option>
                     ))}
@@ -449,7 +450,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
                   <Input
                     type="number"
                     min="0"
-                    step="0.25"
+                    step="0.001"
                     value={form.laborHours}
                     onChange={(e) => setForm((p) => ({ ...p, laborHours: e.target.value }))}
                   />
@@ -457,7 +458,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
               </div>
               {breakdown && form.pricingMode === "CALCULATED" && (
                 <div className="rounded-md border bg-muted/30 p-3 text-sm">
-                  <p className="mb-2 font-medium">Price breakdown</p>
+                  <p className="mb-2 font-medium">Suggested price from last save</p>
                   <ul className="space-y-1 text-muted-foreground">
                     {breakdown.lines.map((line, i) => (
                       <li key={i} className="flex justify-between">
@@ -467,7 +468,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
                     ))}
                   </ul>
                   <p className="mt-2 flex justify-between font-medium text-foreground">
-                    <span>Flat rate total</span>
+                    <span>Suggested flat rate</span>
                     <span>{formatCurrency(breakdown.total)}</span>
                   </p>
                 </div>
@@ -487,7 +488,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
                   </Button>
                 </div>
                 {selectedMaterials.map((row, index) => (
-                  <div key={index} className="grid grid-cols-[1fr_80px] gap-2">
+                  <div key={index} className="grid grid-cols-[minmax(0,1fr)_75px] gap-2">
                     <select
                       className="h-9 rounded-md border border-input bg-transparent px-2 text-sm"
                       value={row.materialItemId}
@@ -501,7 +502,7 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
                     >
                       <option value="">Select material</option>
                       {materials.map((material) => (
-                        <option key={material.id} value={material.id}>
+                        <option key={material.id} value={material.id} disabled={selectedMaterials.some((other,i)=>i!==index && other.materialItemId===material.id)}>
                           {material.name}
                           {material.sku ? ` (${material.sku})` : ""}
                         </option>
@@ -509,8 +510,9 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
                     </select>
                     <Input
                       type="number"
-                      min="0"
+                      min="0.001"
                       step="0.001"
+                      required
                       value={row.quantity}
                       onChange={(e) =>
                         setSelectedMaterials((prev) =>
@@ -518,8 +520,19 @@ export function PriceBookItemDialog({ open, type, categoryId, item, onClose, onS
                         )
                       }
                     />
+                    <p className="col-span-2 text-sm font-medium">{materials.find(m=>m.id===row.materialItemId)?.name}</p>
+                    <div className="col-span-2 flex flex-wrap justify-between gap-2 text-sm">
+                      <span>{parts[index].cost == null ? "Missing material cost" : format(parts[index].cost!)+" each · "+format(parts[index].cost!*parts[index].quantity)}</span>
+                      <button type="button" onClick={()=>setSelectedMaterials(rows=>rows.filter((_,i)=>i!==index))}>Remove</button>
+                    </div>
                   </div>
                 ))}
+              </div>
+              <div className="grid gap-2 rounded-lg bg-muted p-4 text-sm sm:grid-cols-2">
+                <span>Materials {format(target.materials)}</span><span>Labor {format(target.labor)}</span>
+                <strong className="sm:col-span-2">Target cost {format(totalCost)}</strong>
+                <span>Target gross profit {format(profit)}</span>
+                <span>Target gross margin {profit != null && price>0 ? (100*profit/price).toFixed(1)+"%" : "—"}</span>
               </div>
             </>
           )}

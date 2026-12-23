@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 export default function NewMaintenancePlanTemplatePage() {
   return (
     <ContentArea className="max-w-3xl">
-      <PageHeader breadcrumb={["Maintenance Plans", "Templates", "New"]} title="New plan template" />
+      <PageHeader breadcrumb={["Maintenance Plans", "Plan Options", "New"]} title="New plan option" />
       <TemplateWizard />
     </ContentArea>
   );

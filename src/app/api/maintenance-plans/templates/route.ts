@@ -1,3 +1,4 @@
+import {validOption} from "@/lib/maintenance-plans/options";
 import { NextRequest, NextResponse } from "next/server";
 import type {
   BillingFrequency,
@@ -10,7 +11,6 @@ import { badRequestResponse, forbiddenResponse, requireSessionUser, unauthorized
 import { requireCompanyMaintenancePlans } from "@/lib/maintenance-plans/feature";
 import { getTemplate, listTemplates } from "@/lib/maintenance-plans/queries";
 import { canManageTemplates, canViewMaintenancePlans } from "@/lib/maintenance-plans/permissions";
-import { syncTemplateToStripe } from "@/lib/maintenance-plans/stripe-sync";
 import { prisma } from "@/lib/prisma";
 
 type VisitTemplateInput = {
@@ -30,7 +30,15 @@ export async function GET() {
     await requireCompanyMaintenancePlans(user.companyId);
 
     const templates = await listTemplates(user.companyId);
-    return NextResponse.json({ templates, total: templates.length });
+    const sales=canManageTemplates(user.role as UserRole)?await prisma.maintenancePlanEnrollment.findMany({
+      where:{companyId:user.companyId,status:"ACTIVE",soldById:{not:null}},
+      select:{id:true,soldById:true,acceptedAt:true,template:{select:{saleCommission:true,name:true}}}
+    }):[];
+    const staff=await prisma.user.findMany({where:{companyId:user.companyId,id:{in:sales.map(s=>s.soldById!)}},select:{id:true,name:true}});
+    if(!canManageTemplates(user.role as UserRole))for(const option of templates)option.saleCommission=0;
+    return NextResponse.json({templates,total:templates.length,sales:sales.map(s=>({
+      id:s.id,staff:staff.find(u=>u.id===s.soldById)?.name??"Former employee",plan:s.template.name,commission:Number(s.template.saleCommission),date:s.acceptedAt
+    }))});
   } catch (error) {
     if (error instanceof Error && error.message.includes("disabled")) {
       return forbiddenResponse(error.message);
@@ -46,6 +54,8 @@ export async function POST(request: NextRequest) {
     await requireCompanyMaintenancePlans(user.companyId);
 
     const body = await request.json();
+    if(!validOption(body)) return NextResponse.json({error:"Invalid price, zones or commission"},{status:400});
+
     if (!body.name) return badRequestResponse("name is required");
     if (body.basePrice === undefined) return badRequestResponse("basePrice is required");
 
@@ -58,6 +68,7 @@ export async function POST(request: NextRequest) {
         description: body.description ?? null,
         termsText: body.termsText ?? null,
         termsHtml: body.termsHtml ?? null,
+        includedZones:body.includedZones,extraZonePrice:body.extraZonePrice,saleCommission:body.saleCommission,
         basePrice: Number(body.basePrice),
         active: body.active !== undefined ? Boolean(body.active) : true,
         durationType: (body.durationType as PlanDurationType) ?? "FIXED_TERM",
@@ -84,9 +95,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    if (template.active && process.env.STRIPE_SECRET_KEY) {
-      await syncTemplateToStripe(template.id);
-    }
+
 
     const full = await getTemplate(user.companyId, template.id);
     return NextResponse.json(full, { status: 201 });

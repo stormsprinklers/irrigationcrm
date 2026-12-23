@@ -336,7 +336,7 @@ export function PriceBookCategoryView({ categoryId }: Props) {
                   <th className="px-4 py-2 font-medium">Name</th>
                   <th className="px-4 py-2 font-medium">SKU</th>
                   <th className="px-4 py-2 font-medium">Price</th>
-                  <th className="px-4 py-2 font-medium">Cost</th>
+                  <th className="px-4 py-2 font-medium">{category?.type==="SERVICE"?"Target cost":"Cost"}</th>
                   <th className="px-4 py-2 font-medium">Unit</th>
                   {category.type === "SERVICE" && <th className="px-4 py-2 font-medium">Labor</th>}
                   {canManage ? <th className="px-4 py-2" /> : null}

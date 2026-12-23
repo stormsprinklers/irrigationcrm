@@ -22,32 +22,34 @@ import type { MaintenancePlanTemplateDTO } from "@/lib/maintenance-plans/types";
 
 export default function MaintenancePlanTemplatesPage() {
   const [templates, setTemplates] = useState<MaintenancePlanTemplateDTO[]>([]);
+  const [sales,setSales]=useState<{id:string;staff:string;plan:string;commission:number;date:string}[]>([]);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/maintenance-plans/templates");
     if (res.ok) {
       const data = await res.json();
+      setSales(data.sales??[]);
       setTemplates(data.templates ?? []);
     }
   }, []);
 
   useEffect(() => {
     load()
-      .catch(() => toast.error("Failed to load templates"))
+      .catch(() => toast.error("Failed to load options"))
       .finally(() => setLoading(false));
   }, [load]);
 
   return (
     <ContentArea className="max-w-5xl">
       <PageHeader
-        breadcrumb={["Maintenance Plans", "Templates"]}
-        title="Plan templates"
+        breadcrumb={["Maintenance Plans", "Plan Options"]}
+        title="Plan Options"
         actions={
           <Button asChild>
             <Link href="/maintenance-plans/templates/new">
               <Plus className="h-4 w-4" />
-              New template
+              New option
             </Link>
           </Button>
         }
@@ -56,12 +58,12 @@ export default function MaintenancePlanTemplatesPage() {
       <Card>
         <CardContent className="pt-6">
           {loading ? (
-            <p className="text-sm text-muted-foreground">Loading templates...</p>
+            <p className="text-sm text-muted-foreground">Loading options...</p>
           ) : templates.length === 0 ? (
             <div className="py-8 text-center">
-              <p className="text-sm text-muted-foreground">No templates yet.</p>
+              <p className="text-sm text-muted-foreground">No options yet.</p>
               <Button className="mt-4" asChild>
-                <Link href="/maintenance-plans/templates/new">Create your first template</Link>
+                <Link href="/maintenance-plans/templates/new">Create your first option</Link>
               </Button>
             </div>
           ) : (
@@ -93,6 +95,11 @@ export default function MaintenancePlanTemplatesPage() {
                       <Badge variant={template.active ? "default" : "outline"}>
                         {template.active ? "Active" : "Inactive"}
                       </Badge>
+                      <button className="ml-3 text-sm underline" onClick={async()=>{
+                        const response=await fetch("/api/maintenance-plans/templates/"+template.id,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({active:!template.active})});
+                        if(!response.ok)return toast.error("Unable to change availability");
+                        setTemplates(rows=>rows.map(row=>row.id===template.id?{...row,active:!template.active}:row))
+                      }}>{template.active?"Deactivate":"Reactivate"}</button>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -101,6 +108,10 @@ export default function MaintenancePlanTemplatesPage() {
           )}
         </CardContent>
       </Card>
+      {sales.length>0&&<Card className="mt-4 p-5"><h2 className="font-semibold">Sales commissions · active plans</h2>
+        {sales.map(s=><div key={s.id} className="grid grid-cols-2 gap-2 border-b py-3 text-sm sm:grid-cols-4">
+          <span>{new Date(s.date).toLocaleDateString()}</span><span>{s.staff}</span><span>{s.plan}</span><strong>{formatCurrency(s.commission)}</strong>
+        </div>)}</Card>}
     </ContentArea>
   );
 }

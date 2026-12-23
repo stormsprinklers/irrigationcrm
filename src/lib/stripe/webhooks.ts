@@ -139,40 +139,27 @@ export async function handleInvoicePaid(invoice: Stripe.Invoice) {
   const amount = (invoice.amount_paid ?? 0) / 100;
   if (amount <= 0) return;
 
-  const period = await prisma.maintenancePlanBillingPeriod.findFirst({
-    where: {
-      enrollmentId: enrollment.id,
-      status: { in: ["DUE", "FAILED", "PENDING"] },
-    },
-    orderBy: { dueDate: "asc" },
-  });
-
-  if (period) {
-    const existing = paymentIntentId
-      ? await prisma.maintenancePlanBillingPeriod.findFirst({
-          where: { stripePaymentIntentId: paymentIntentId },
-        })
-      : null;
-    if (existing) return;
-
-    await recordMaintenanceInvoicePayment({
-      companyId: enrollment.companyId,
-      customerId: enrollment.customerId,
-      enrollmentId: enrollment.id,
-      billingPeriodId: period.id,
-      amount,
-      stripePaymentIntentId: paymentIntentId,
+  const range=invoice.lines.data[0]?.period;
+  if(!range||!invoice.id)return;
+  const periodStart=new Date(range.start*1000);
+  const periodEnd=new Date(range.end*1000);
+  await prisma.$transaction(async tx=>{
+    const seen=await tx.maintenancePlanBillingPeriod.findUnique({where:{stripeInvoiceId:invoice.id}});
+    if(seen?.status==="PAID")return;
+    const open=seen??await tx.maintenancePlanBillingPeriod.findFirst({
+      where:{enrollmentId:enrollment.id,stripeInvoiceId:null,status:{in:["PENDING","DUE","FAILED"]},
+        periodStart:{lt:periodEnd},periodEnd:{gt:periodStart}},
+      orderBy:{dueDate:"asc"}
     });
-  }
-
-  await prisma.maintenancePlanEnrollment.update({
-    where: { id: enrollment.id },
-    data: {
-      nextBillingDate: invoice.lines?.data[0]?.period?.end
-        ? new Date(invoice.lines.data[0].period.end * 1000)
-        : undefined,
-    },
-  });
+    const data={enrollmentId:enrollment.id,stripeInvoiceId:invoice.id,periodStart,periodEnd,dueDate:periodStart,amount};
+    const period=open?await tx.maintenancePlanBillingPeriod.update({where:{id:open.id},data}):
+      await tx.maintenancePlanBillingPeriod.create({data});
+    await recordMaintenanceInvoicePayment({
+      companyId:enrollment.companyId,customerId:enrollment.customerId,enrollmentId:enrollment.id,
+      billingPeriodId:period.id,amount,stripePaymentIntentId:paymentIntentId
+    },tx);
+    await tx.maintenancePlanEnrollment.updateMany({where:{id:enrollment.id,OR:[{nextBillingDate:null},{nextBillingDate:{lt:periodEnd}}]},data:{nextBillingDate:periodEnd}});
+  },{isolationLevel:"Serializable",timeout:20000});
 }
 
 export async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
@@ -184,18 +171,18 @@ export async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
   });
   if (!enrollment) return;
 
-  await prisma.maintenancePlanBillingPeriod.updateMany({
-    where: {
-      enrollmentId: enrollment.id,
-      status: { in: ["DUE", "PENDING"] },
-    },
-    data: { status: "FAILED" },
-  });
-
-  const { ensureLatePlanBillingInvoices } = await import("@/lib/maintenance-plans/late-invoices");
-  await ensureLatePlanBillingInvoices(enrollment.companyId, enrollment.customerId).catch((err) => {
-    console.error("Late maintenance plan invoices failed:", err);
-  });
+  const range=invoice.lines.data[0]?.period;
+  if(!range||!invoice.id)return;
+  const start=new Date(range.start*1000),end=new Date(range.end*1000);
+  await prisma.$transaction(async tx=>{
+    if(await tx.maintenancePlanBillingPeriod.findUnique({where:{stripeInvoiceId:invoice.id}}))return;
+    const existing=await tx.maintenancePlanBillingPeriod.findFirst({where:{
+      enrollmentId:enrollment.id,stripeInvoiceId:null,status:{in:["DUE","PENDING","FAILED"]},periodStart:{lt:end},periodEnd:{gt:start}
+    }});
+    const data={stripeInvoiceId:invoice.id,status:"FAILED" as const};
+    if(existing)await tx.maintenancePlanBillingPeriod.update({where:{id:existing.id},data});
+    else await tx.maintenancePlanBillingPeriod.create({data:{...data,enrollmentId:enrollment.id,periodStart:start,periodEnd:end,dueDate:start,amount:invoice.amount_due/100}});
+  },{isolationLevel:"Serializable"});
 }
 
 export async function handleSubscriptionUpdated(subscription: Stripe.Subscription) {
