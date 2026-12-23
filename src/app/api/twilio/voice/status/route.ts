@@ -23,6 +23,16 @@ export async function POST(request: NextRequest) {
 
   if (!callSid) return NextResponse.json({ ok: true });
 
+  // A rehearsal must not become a customer interaction or a marketing conversion.
+  if (to && from && await prisma.callFlowNode.findFirst({
+    where:{type:"AI_RECEPTIONIST",AND:[
+      {config:{path:["mode"],equals:"csr-rehearsal-v1"}},
+      {config:{path:["number"],equals:to}},
+      {config:{path:["tester"],equals:normalizePhone(from)}},
+      {config:{path:["enabled"],equals:true}}
+    ]},select:{id:true}
+  })) return NextResponse.json({ok:true});
+
   const session = await prisma.callSession.findUnique({
     where: { callSid: sessionCallSid },
     select: {

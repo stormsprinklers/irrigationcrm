@@ -28,6 +28,9 @@ type ToolLog = {
 };
 
 type CallLog = {
+  pilot:boolean;
+  transcript:string;
+  review?:string;
   id: string;
   status: string;
   fromE164: string;
@@ -51,6 +54,14 @@ function when(value: string) {
 export default function AiReceptionistSettingsPage() {
   const [data, setData] = useState<ReceptionistSettings | null>(null);
   const [calls, setCalls] = useState<CallLog[]>([]);
+  const [filter,setFilter]=useState("all");
+  const failed=(call:CallLog)=>call.status==="FAILED"||call.tools.some(t=>t.resultCode!=="OK");
+  const visible=calls.filter(c=>filter==="all"||(filter==="test"&&c.pilot)||(filter==="live"&&!c.pilot)||(filter==="review"&&(c.review||failed(c))));
+  const [pilot,setPilot]=useState<{number:string;tester:string;bridge:boolean;twilio:boolean}|null>(null);
+  useEffect(()=>{
+    fetch("/api/settings/agents/receptionist/pilot").then(r=>r.ok?r.json():null)
+      .then(p=>setPilot(p?.pilot??null)).catch(()=>setPilot(null));
+  },[]);
   const [saving, setSaving] = useState(false);
   const [loadingLogs, setLoadingLogs] = useState(false);
 
@@ -138,12 +149,18 @@ export default function AiReceptionistSettingsPage() {
         subtitle="Configure the customer-facing voice agent and review everything it has done."
       />
 
+      {pilot && <section className="mb-6 space-y-2 rounded-xl border border-sky-300 bg-sky-50 p-5 text-slate-900">
+        <h2 className="font-semibold">Private AI CSR test · {formatPhoneDisplay(pilot.number)}</h2>
+        <p className="text-sm">Caller ending in {pilot.tester} only · Voice service {pilot.bridge?"online":"needs checking"} · Twilio route {pilot.twilio?"verified":"needs checking"}</p>
+        <p className="text-sm">Use fictional details. Try a repair estimate, book a test window, then move or cancel it with reference 4721. Availability is live. Changes and handoffs are simulated. Calls are transcribed.</p>
+        <a className="text-sm underline" href="https://www.stormsprinklers.com/pricing">Website pricing reference</a>
+      </section>}
       <section className="mb-6 rounded-xl border bg-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-semibold">Configuration</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Sideband worker: {data.sidebandConfigured ? "connected" : "not configured"}
+              Sideband worker: {data.sidebandConfigured ? "configured" : "not configured"}
             </p>
           </div>
           <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${data.aiReceptionistEnabled ? "bg-green-100 text-green-800" : "bg-muted text-muted-foreground"}`}>
@@ -188,7 +205,14 @@ export default function AiReceptionistSettingsPage() {
           <Button variant="outline" size="sm" onClick={() => void loadActivity()} disabled={loadingLogs}>{loadingLogs ? "Refreshing…" : "Refresh"}</Button>
         </div>
         <div className="mt-4 space-y-3">
-          {calls.length ? calls.map((call) => (
+          <div className="flex flex-wrap items-center gap-3">
+            <select aria-label="Filter receptionist calls" className="rounded-md border bg-background p-2 text-sm" value={filter} onChange={e=>setFilter(e.target.value)}>
+              <option value="all">Last 50 calls</option><option value="test">Test calls</option>
+              <option value="live">Customer calls</option><option value="review">Needs review</option>
+            </select>
+            <span className="text-sm">{visible.length} calls · {visible.filter(failed).length} with issues · {visible.filter(c=>c.status==="TRANSFERRED").length} transferred · {visible.filter(c=>c.tools.some(t=>t.tool==="create_job"&&t.resultCode==="OK")).length} booked</span>
+          </div>
+          {visible.length ? visible.map((call) => (
             <article key={call.id} className="rounded-lg border p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -197,6 +221,9 @@ export default function AiReceptionistSettingsPage() {
                 </div>
                 <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{call.tools.length} action{call.tools.length === 1 ? "" : "s"}</span>
               </div>
+              {call.pilot && <p className="mt-2 text-sm font-semibold text-sky-700">Test call · simulated changes only</p>}
+              {call.review && <p className="mt-2 text-sm">Staff review · {call.review}</p>}
+              {call.transcript && <details className="mt-2 text-sm"><summary className="cursor-pointer">Read transcript</summary><p className="mt-2 whitespace-pre-wrap">{call.transcript}</p></details>}
               {call.summary ? <p className="mt-2 text-sm">{call.summary}</p> : null}
               {call.failureReason ? <p className="mt-2 text-sm text-destructive">{call.failureReason}</p> : null}
               {call.tools.length ? (
@@ -210,7 +237,7 @@ export default function AiReceptionistSettingsPage() {
                 </ul>
               ) : <p className="mt-2 text-sm text-muted-foreground">No CRM actions recorded for this call.</p>}
             </article>
-          )) : <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No receptionist activity has been recorded yet.</p>}
+          )) : <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No calls match this view.</p>}
         </div>
       </section>
     </ContentArea>

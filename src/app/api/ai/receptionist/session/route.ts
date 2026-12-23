@@ -14,6 +14,8 @@ import {
   type ReceptionistConversationState,
   type ReceptionistToolName,
 } from "@/lib/ai-receptionist/types";
+import { pilotMatches } from "@/lib/ai-receptionist/pilot-service";
+import { pilotTag, rehearsalPrompt, rehearsalTools, schemas } from "@/lib/ai-receptionist/pilot";
 import { toolArgSchemas } from "@/lib/ai-receptionist/tools";
 import { findCustomerByPhone } from "@/lib/inbox/customer-lookup";
 import { normalizePhone } from "@/lib/inbox/contacts";
@@ -24,25 +26,6 @@ const bodySchema = z.object({
   token: z.string().min(10),
 });
 
-function openaiToolSchemas(allowed: ReceptionistToolName[]) {
-  return allowed.map((name) => {
-    const schema = toolArgSchemas[name];
-    // Convert zod to a loose JSON schema description for Realtime
-    return {
-      type: "function" as const,
-      name,
-      description: `CRM tool: ${name}`,
-      parameters: {
-        type: "object",
-        additionalProperties: true,
-        properties: {},
-      },
-      // Keep zod on server; Realtime gets permissive object + server validates
-      _zod: schema,
-    };
-  });
-}
-
 export async function POST(request: NextRequest) {
   try {
     const json = await request.json();
@@ -52,7 +35,7 @@ export async function POST(request: NextRequest) {
     }
 
     const claims = verifyStreamToken(parsed.data.token);
-    if (!claims) {
+    if (!claims?.nodeId || !claims.flowId || !claims.from || !claims.callSid) {
       return NextResponse.json({ error: "Invalid or expired stream token" }, { status: 401 });
     }
 
@@ -76,19 +59,24 @@ export async function POST(request: NextRequest) {
     }
 
     const node = await prisma.callFlowNode.findFirst({
-      where: { id: claims.nodeId, flowId: claims.flowId },
+      where: { id: claims.nodeId, flowId: claims.flowId, type:"AI_RECEPTIONIST", flow:{companyId:claims.companyId} },
     });
+    if (!node) return NextResponse.json({error:"Unknown route"},{status:403});
+    const pilot = (node.config as {mode?:string}|null)?.mode===pilotTag;
+    if (pilot && !pilotMatches(node.config,claims.to,normalizePhone(claims.from))) {
+      return NextResponse.json({error:"Test caller required"},{status:403});
+    }
     const nodeConfig = (node?.config ?? {}) as AiReceptionistNodeConfig;
     const allowedTools = (
-      nodeConfig.allowedTools?.length
+      Array.isArray(nodeConfig.allowedTools)
         ? nodeConfig.allowedTools.filter((t): t is ReceptionistToolName =>
             (V1_RECEPTIONIST_TOOLS as readonly string[]).includes(t)
           )
-        : [...V1_RECEPTIONIST_TOOLS]
+        : ["transfer_to_human","fallback_voicemail"]
     ) as ReceptionistToolName[];
 
     const fromE164 = normalizePhone(claims.from);
-    const matched = await findCustomerByPhone(claims.companyId, fromE164);
+    const matched = pilot ? null : await findCustomerByPhone(claims.companyId, fromE164);
 
     let upcomingJobs: Array<{ id: string; title: string; startAt: string; status: string }> = [];
     let primaryAddress: string | null = null;
@@ -138,7 +126,7 @@ export async function POST(request: NextRequest) {
         fromE164,
         toE164: claims.to ? normalizePhone(claims.to) : null,
         customerId: matched?.id,
-        conversationJson: conversation,
+        conversationJson: pilot ? {pilot:true} : conversation,
       },
       update: {
         status: ReceptionistCallStatus.ACTIVE,
@@ -148,7 +136,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    await ensureReceptionistCallLog({
+    if (!pilot) await ensureReceptionistCallLog({
       companyId: claims.companyId,
       callSid: claims.callSid,
       fromE164,
@@ -161,7 +149,7 @@ export async function POST(request: NextRequest) {
     const rawMax = nodeConfig.maxCallMinutes ?? company.aiReceptionistMaxMinutes ?? 12;
     // Clamp: treat accidental huge values as minutes still, never seconds.
     const maxMinutes = Math.min(45, Math.max(5, Number(rawMax) || 12));
-    const instructions = buildReceptionistSystemPrompt({
+    const instructions = pilot ? rehearsalPrompt(company.name,company.timezone||"America/Denver",company.aiReceptionistKnowledge,company.aiReceptionistTone) : buildReceptionistSystemPrompt({
       company: {
         name: company.name,
         timezone: company.timezone,
@@ -198,12 +186,9 @@ export async function POST(request: NextRequest) {
       voice: nodeConfig.voice ?? "alloy",
       maxCallMinutes: maxMinutes,
       instructions,
-      tools: openaiToolSchemas(allowedTools).map(({ type, name, description, parameters }) => ({
-        type,
-        name,
-        description,
-        parameters,
-      })),
+      tools: pilot ? schemas(rehearsalTools) : schemas(Object.fromEntries(
+        allowedTools.filter(t=>t!=="send_confirmation_text").map(t=>[t,toolArgSchemas[t]])
+      )),
       toolBearer,
       tag: AI_RECEPTIONIST_TAG,
     });

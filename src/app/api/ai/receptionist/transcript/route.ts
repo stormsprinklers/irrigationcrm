@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
     const bearer = extractBearer(request.headers.get("authorization"));
     if (!bearer) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const claims = verifyToolBearer(bearer);
-    if (!claims) return NextResponse.json({ error: "Invalid token" }, { status: 401 });
+    if (!claims?.receptionistCallId || !claims.callSid) return NextResponse.json({ error: "Invalid token" }, { status: 401 });
 
     const parsed = bodySchema.safeParse(await request.json());
     if (!parsed.success) {
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     if (!call) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     let callLogId = call.callLogId;
-    if (!callLogId) {
+    if (!callLogId && !(call.conversationJson as {pilot?:boolean}|null)?.pilot) {
       const log = await ensureReceptionistCallLog({
         companyId: call.companyId,
         callSid: call.callSid,

@@ -16,6 +16,8 @@ export async function GET() {
       select: {
         id: true,
         callSid: true,
+        conversationJson: true,
+        transcript: true,
         status: true,
         fromE164: true,
         toE164: true,
@@ -38,7 +40,10 @@ export async function GET() {
       },
     });
 
-    return NextResponse.json({ calls });
+    return NextResponse.json({ calls:calls.map(({conversationJson,...call})=>{
+      const state=conversationJson as {pilot?:boolean;review?:string}|null;
+      return {...call, pilot:state?.pilot===true,review:state?.pilot?state.review:null};
+    }) }, {headers:{"Cache-Control":"private, no-store"}});
   } catch {
     return unauthorizedResponse();
   }

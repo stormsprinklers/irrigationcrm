@@ -359,6 +359,23 @@ export async function buildInboundTwiml(params: TwilioParams) {
       : null;
 
   let callFlow = phoneRecord?.callFlow ?? null;
+  // Rehearsals are intentionally NOT attached to PhoneNumber.callFlowId. Otherwise
+  // another unassigned tracking number could inherit the pilot as its fallback.
+  if (!assignedUser && !callFlow && company.aiReceptionistEnabled && phoneRecord?.numberType === "TRACKING" &&
+      !phoneRecord.isPrimary && !phoneRecord.trackingSource && from && callSid) {
+    const pilot = await prisma.callFlowNode.findFirst({
+      where: { type:"AI_RECEPTIONIST", flow:{companyId:company.id,phoneNumbers:{none:{}}},
+        AND:[{config:{path:["mode"],equals:"csr-rehearsal-v1"}},
+          {config:{path:["number"],equals:phoneRecord.e164}},
+          {config:{path:["tester"],equals:normalizePhone(from)}},
+          {config:{path:["enabled"],equals:true}}] }
+    });
+    if (pilot) {
+      return renderIvrNode(pilot,[pilot],{companyId:company.id,flowId:pilot.flowId,from,to:phoneRecord.e164,
+        callSid,recordCalls:false,transcribeCalls:false,
+        clientBrand:{...voiceClientBrandFromCompany(company),callerPhone:from}});
+    }
+  }
 
   // If the dialed number has no flow, fall back to another company number that does
   // (common when company.twilioPhone is set but PhoneNumber.callFlowId was never assigned).

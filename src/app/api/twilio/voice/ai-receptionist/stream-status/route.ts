@@ -31,6 +31,14 @@ export async function POST(request: NextRequest) {
     voicemailNodeId?: string;
   };
 
+  if ((aiNode?.config as {mode?:string}|null)?.mode==="csr-rehearsal-v1") {
+    if(callSid && companyId) await prisma.receptionistCall.updateMany({
+      where:{companyId,callSid,nodeId,status:"ACTIVE"},data:{status:"COMPLETED",endedAt:new Date()}
+    });
+    response.say("The test session has ended. No real appointments were changed.");
+    response.hangup();
+    return new NextResponse(response.toString(),{headers:{"Content-Type":"text/xml"}});
+  }
   if (callSid) {
     const existing = await prisma.receptionistCall.findUnique({
       where: { callSid },

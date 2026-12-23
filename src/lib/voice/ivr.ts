@@ -529,6 +529,17 @@ async function renderAiReceptionistNode(
     select: { aiReceptionistEnabled: true, name: true },
   });
 
+  if ((node.config as { mode?: string } | null)?.mode === "csr-rehearsal-v1") {
+    const {pilotMatches} = await import("@/lib/ai-receptionist/pilot-service");
+    if (!company?.aiReceptionistEnabled || !isAiReceptionistConfigured() ||
+        !pilotMatches(node.config,ctx.to,normalizePhone(ctx.from || ""))) {
+      response.say("The private test line is unavailable.");
+      response.hangup();
+      return;
+    }
+    response.say("Private test. This call is transcribed. Please use fictional details only.");
+  }
+
   const voicemailNode =
     (config.voicemailNodeId
       ? nodes.find((n) => n.id === config.voicemailNodeId)
