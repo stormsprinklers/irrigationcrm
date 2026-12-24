@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ReceptionistCall, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getStaffOnlineBookingSlots } from "@/lib/booking/staff-availability";
-import { formatSlotLabel, clampOnlineBookingSlotMinutes } from "@/lib/booking/availability";
+import { clampOnlineBookingSlotMinutes } from "@/lib/booking/availability";
 import { resolveServiceAreaByZip } from "@/lib/service-areas";
 import { hashToolArgs } from "./auth";
 import { cityZips, pilotTag, rehearsalTools, estimate, type RehearsalTool } from "./pilot";
@@ -25,6 +25,13 @@ async function cityArea(companyId:string,city:string){
     select:{serviceAreaId:true},distinct:["serviceAreaId"]});
   return matches.length===1?matches[0].serviceAreaId:null;
 }
+const ordinals="first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth twenty-first twenty-second twenty-third twenty-fourth twenty-fifth twenty-sixth twenty-seventh twenty-eighth twenty-ninth thirtieth thirty-first".split(" ");
+export function spokenSlot(start:Date,end:Date,timeZone:string){
+  const weekday=start.toLocaleDateString("en-US",{timeZone,weekday:"long"});
+  const date=Number(start.toLocaleDateString("en-US",{timeZone,day:"numeric"}));
+  const time=new Intl.DateTimeFormat("en-US",{timeZone,hour:"numeric",minute:"2-digit"});
+  return `${weekday} the ${ordinals[date-1]} · ${time.format(start)} – ${time.format(end)}`;
+}
 export function windowWording(options:{label:string}[]){
   if(!options.length)return "What other day works for you?";
   let lastDay="";
@@ -35,6 +42,7 @@ export function windowWording(options:{label:string}[]){
     lastDay=day;
     return prefix+time.replaceAll(":00","").replace(" – "," to ");
   });
+  if(labels.length===1)return labels[0]+". Does that work for you?";
   return new Intl.ListFormat("en-US",{type:"disjunction"}).format(labels)+". What time works best for you?";
 }
 type WindowOption={windowId:string;label:string;startAt:string;endAt:string};
@@ -64,6 +72,7 @@ export async function windows(companyId:string, query:Search) {
   const weekday=new Intl.DateTimeFormat("en-US",{timeZone,weekday:"long"});
   const hours=company.businessHours as Record<string,{open:boolean;start:string;end:string}>|null;
   const options:WindowOption[]=[];
+  const offeredDays=new Set<string>();
   for(const slot of slots){
     const start=new Date(slot.startAt),end=new Date(slot.endAt);
     const h=hours?.[weekday.format(start).toLowerCase()];
@@ -71,7 +80,7 @@ export async function windows(companyId:string, query:Search) {
     if (["12-25","01-01"].includes(day.format(start).slice(-5))) continue;
     if(!h?.open || clock.format(start)<h.start || clock.format(end)>h.end ||
        +start< +now+company.bookingLeadTimeHours*3600000 ||
-       (query.preferredDate && query.preferredDate!==day.format(start)) ||
+       !canOfferDay(offeredDays,day.format(start),query.preferredDate) ||
        (query.preference && query.preference!==(clock.format(start)<"12:00"?"morning":"afternoon"))) continue;
     // Conservative travel buffers; account for secondary assignments too.
     const free=slot.availableUserIds.some(id=>!visits.some(v=>{
@@ -79,10 +88,15 @@ export async function windows(companyId:string, query:Search) {
       const buffer=(v.serviceAreaId===area.id?15:45)*60000;
       return +v.startAt < +end+buffer && +v.endAt > +start-buffer;
     }));
-    if(free)options.push({windowId:slot.startAt,startAt:slot.startAt,endAt:slot.endAt,label:formatSlotLabel(slot.startAt,slot.endAt,timeZone)});
-    if(options.length===3)break;
+    if(!free)continue;
+    offeredDays.add(day.format(start));
+    options.push({windowId:slot.startAt,startAt:slot.startAt,endAt:slot.endAt,label:spokenSlot(start,end,timeZone)});
+    if(options.length===2)break;
   }
   return options;
+}
+export function canOfferDay(days:Set<string>,date:string,preferredDate?:string){
+  return preferredDate ? preferredDate===date : !days.has(date);
 }
 type Proposal={action:"book"|"move"|"cancel";proposalId:string;expires:number;issue:string;window?:WindowOption;turns:number};
 export type State={pilot:true;city?:string;areaId?:string;contact?:{firstName:string;lastName:string;streetAddress:string;city:string};verified?:boolean;attempts?:number;query?:Search;options?:WindowOption[];pending?:Proposal;visit?:string;cancelled?:boolean;review?:string};

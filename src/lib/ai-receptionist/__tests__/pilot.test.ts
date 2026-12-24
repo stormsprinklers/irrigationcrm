@@ -1,11 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cityZips, estimate, ranges, rehearsalPrompt, rehearsalTools, schemas, pilotTag } from "../pilot";
-import { pilotMatches, simulate, windowWording, type State } from "../pilot-service";
+import { pilotMatches, simulate, windowWording, spokenSlot, canOfferDay, type State } from "../pilot-service";
 
 test("read the date once and stop after asking for a choice",()=>{
-  const text=windowWording(["8:00 AM – 10:00 AM","10:00 AM – 12:00 PM"].map(time=>({label:"Monday, Dec 28 · "+time})));
-  assert.equal(text,"Monday, Dec 28 8 AM to 10 AM or 10 AM to 12 PM. What time works best for you?");
+  const text=windowWording(["8:00 AM – 10:00 AM","10:00 AM – 12:00 PM"].map(time=>({label:"Monday the twenty-eighth · "+time})));
+  assert.equal(text,"Monday the twenty-eighth 8 AM to 10 AM or 10 AM to 12 PM. What time works best for you?");
+});
+
+test("offer distinct local days unless requested and say weekday plus ordinal",()=>{
+  const days=new Set(["2026-12-28"]);
+  assert.equal(canOfferDay(days,"2026-12-28"),false);
+  assert.equal(canOfferDay(days,"2026-12-29"),true);
+  assert.equal(canOfferDay(days,"2026-12-28","2026-12-28"),true);
+  const label=spokenSlot(new Date("2026-03-04T15:00Z"),new Date("2026-03-04T17:00Z"),"America/Denver");
+  assert.equal(windowWording([{label}]),"Wednesday the fourth 8 AM to 10 AM. Does that work for you?");
 });
 
 test("a new booking needs the street and both names but no ZIP",async()=>{

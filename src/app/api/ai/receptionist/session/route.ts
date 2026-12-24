@@ -183,7 +183,7 @@ export async function POST(request: NextRequest) {
       receptionistCallId: receptionistCall.id,
       companyId: claims.companyId,
       callSid: claims.callSid,
-      voice: pilot ? "coral" : nodeConfig.voice ?? "alloy",
+      voice: pilot ? "sage" : nodeConfig.voice ?? "alloy",
       maxCallMinutes: maxMinutes,
       instructions,
       ...(pilot ? {rehearsalGreeting: `Thanks for calling ${company.name}! How can I help you today?`} : {}),
