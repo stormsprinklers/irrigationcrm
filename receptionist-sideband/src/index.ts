@@ -450,8 +450,8 @@ class CallBridge {
       : name==="find_windows" && this.session.rehearsalGreeting && ok && wording
         ? `Say exactly this, then stop and wait. No additional words: ${wording}`
       : name === "check_area" && this.session.rehearsalGreeting
-        ? "Answer the coverage question briefly. Remember the city. Never ask ZIP. Ask what they need only if unknown, then stop. No service menu."
-        : this.session.rehearsalGreeting ? "One short sentence, at most one question, then stop. Use the tool result. Never ask ZIP or assume an answer. No filler." : undefined;
+        ? "Answer coverage briefly. Remember the city. Never ask ZIP. If covered, ask what they need if unknown, otherwise continue toward booking unless declined. One question, then wait."
+        : this.session.rehearsalGreeting ? "Use the tool result. Give a brief answer and ask the next necessary question when appropriate, then wait. Never ask ZIP or assume an answer. No filler." : undefined;
     this.openai.send(
       JSON.stringify({
         type: "response.create",
@@ -549,6 +549,7 @@ const server = http.createServer((_req, res) => {
     verifiedPriceResponses: true,
     waitForCaller: true,
     pilotNoiseReduction: true,
+    pilotSpokenPrices: true,
     port: PORT,
     issues,
   }));

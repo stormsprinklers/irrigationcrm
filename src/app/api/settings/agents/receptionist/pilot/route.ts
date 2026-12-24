@@ -13,7 +13,7 @@ async function bridgeHealthy(){
   if(url.protocol!=="wss:"||url.pathname!=="/twilio/media")return false;
   const r=await fetch("https://"+url.host+"/",{redirect:"error",cache:"no-store",signal:AbortSignal.timeout(4000)});
   const v=await r.json();
-  return r.ok && v.ok===true && v.mode==="receptionist" && v.separateMediaBudget===true && v.verifiedPriceResponses===true && v.waitForCaller===true && v.pilotNoiseReduction===true;
+  return r.ok && v.ok===true && v.mode==="receptionist" && v.separateMediaBudget===true && v.verifiedPriceResponses===true && v.waitForCaller===true && v.pilotNoiseReduction===true && v.pilotSpokenPrices===true;
 }
 
 export async function GET(){
