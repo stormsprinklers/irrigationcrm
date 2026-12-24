@@ -186,6 +186,7 @@ export async function POST(request: NextRequest) {
       voice: nodeConfig.voice ?? "alloy",
       maxCallMinutes: maxMinutes,
       instructions,
+      ...(pilot ? {rehearsalGreeting: `Thanks for calling ${company.name}! How can I help you today?`} : {}),
       tools: pilot ? schemas(rehearsalTools) : schemas(Object.fromEntries(
         allowedTools.filter(t=>t!=="send_confirmation_text").map(t=>[t,toolArgSchemas[t]])
       )),

@@ -537,7 +537,6 @@ async function renderAiReceptionistNode(
       response.hangup();
       return;
     }
-    response.say("Private test. This call is transcribed. Please use fictional details only.");
   }
 
   const voicemailNode =
@@ -584,7 +583,9 @@ async function renderAiReceptionistNode(
   });
 
   // Brief cue so a fast stream failure is distinguishable from a bare voicemail entry.
-  response.say("One moment while I connect you.");
+  if ((node.config as {mode?:string}|null)?.mode !== "csr-rehearsal-v1") {
+    response.say("One moment while I connect you.");
+  }
 
   // Media Streams / <Connect> do not inherit Dial recording — start an async recording.
   if (ctx.recordCalls) {

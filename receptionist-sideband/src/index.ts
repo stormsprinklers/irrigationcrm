@@ -27,10 +27,14 @@ const API_PREFIX = SIDEBAND_MODE === "owner-assistant" ? "/api/ai/owner-assistan
 const MAX_CONNECTIONS = Number(process.env.SIDEBAND_MAX_CONNECTIONS || 100);
 const MAX_CONNECTIONS_PER_IP = Number(process.env.SIDEBAND_MAX_CONNECTIONS_PER_IP || 10);
 const START_MESSAGE_TIMEOUT_MS = 5_000;
-const MAX_MESSAGES_PER_MINUTE = 1_200;
+// A 20 ms audio frame arrives ~50 times/second. Budget media separately
+// so a normal phone call never consumes the control-message allowance.
+const MAX_MEDIA_PER_MINUTE = 6_000;
+const MAX_CONTROL_PER_MINUTE = 1_200;
 const connectionsByIp = new Map<string, number>();
 
 type SessionBootstrap = {
+  rehearsalGreeting?: string;
   receptionistCallId?: string;
   sessionId?: string;
   voice: string;
@@ -212,6 +216,9 @@ class CallBridge {
         response: {
           output_modalities: ["audio"],
           instructions:
+            SIDEBAND_MODE === "receptionist" && this.session.rehearsalGreeting
+              ? `Say only this greeting in English, exactly as written, then wait: ${this.session.rehearsalGreeting}`
+              :
             "Greet the caller now in English with the required automation disclosure. Then stop and wait.",
         },
       })
@@ -518,6 +525,7 @@ const server = http.createServer((_req, res) => {
     ok: issues.length === 0,
     service: `${SIDEBAND_MODE}-sideband`,
     mode: SIDEBAND_MODE,
+    separateMediaBudget: true,
     port: PORT,
     issues,
   }));
@@ -543,7 +551,8 @@ wss.on("connection", (ws, request) => {
   log("Twilio stream connected");
   const bridge = new CallBridge(ws);
   let started = false;
-  let messagesInWindow = 0;
+  let mediaCount = 0;
+  let controlCount = 0;
   let windowStartedAt = Date.now();
   let invalidMessages = 0;
   const startTimer = setTimeout(() => {
@@ -554,15 +563,18 @@ wss.on("connection", (ws, request) => {
     const now = Date.now();
     if (now - windowStartedAt >= 60_000) {
       windowStartedAt = now;
-      messagesInWindow = 0;
-    }
-    messagesInWindow += 1;
-    if (messagesInWindow > MAX_MESSAGES_PER_MINUTE) {
-      ws.close(1008, "Message rate exceeded");
-      return;
+      mediaCount = 0;
+      controlCount = 0;
     }
     try {
       const msg = JSON.parse(data.toString()) as Record<string, unknown>;
+      const exceeded = msg.event === "media"
+        ? ++mediaCount > MAX_MEDIA_PER_MINUTE
+        : ++controlCount > MAX_CONTROL_PER_MINUTE;
+      if (exceeded) {
+        ws.close(1008, "Message rate exceeded");
+        return;
+      }
       if (msg.event === "start") {
         started = true;
         clearTimeout(startTimer);
