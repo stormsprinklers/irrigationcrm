@@ -15,7 +15,7 @@ import "dotenv/config";
 import http from "http";
 import { randomUUID } from "crypto";
 import { priceInstruction } from "./price-response.js";
-import { PilotTurns } from "./turns.js";
+import { callerAudio, PilotTurns } from "./turns.js";
 import { WebSocketServer, WebSocket } from "ws";
 
 const SIDEBAND_MODE = process.env.SIDEBAND_MODE === "owner-assistant" ? "owner-assistant" : "receptionist";
@@ -192,14 +192,7 @@ class CallBridge {
           audio: {
             input: {
               format: { type: "audio/pcmu" },
-              turn_detection: {
-                type: "server_vad",
-                threshold: 0.6,
-                prefix_padding_ms: 300,
-                silence_duration_ms: 850,
-                interrupt_response: true,
-                create_response: !this.session.rehearsalGreeting,
-              },
+              ...callerAudio(Boolean(this.session.rehearsalGreeting)),
               transcription: { model: "whisper-1" },
             },
             output: {
@@ -555,6 +548,7 @@ const server = http.createServer((_req, res) => {
     separateMediaBudget: true,
     verifiedPriceResponses: true,
     waitForCaller: true,
+    pilotNoiseReduction: true,
     port: PORT,
     issues,
   }));

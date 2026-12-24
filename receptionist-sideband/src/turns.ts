@@ -1,3 +1,18 @@
+export function callerAudio(pilot:boolean){
+  return {
+    ...(pilot ? {noise_reduction:{type:"near_field"}} : {}),
+    turn_detection:{
+      type:"server_vad",
+      // Raise the onset threshold while retaining the start of short answers.
+      threshold:pilot ? 0.70 : 0.60,
+      prefix_padding_ms:pilot ? 400 : 300,
+      silence_duration_ms:850,
+      interrupt_response:true,
+      create_response:!pilot,
+    },
+  };
+}
+
 // In the private pilot, wait for completed speech recognition before allowing
 // a response. Short sign-offs during pauses must never advance a booking.
 export class PilotTurns {
