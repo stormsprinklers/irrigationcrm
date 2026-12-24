@@ -1,3 +1,6 @@
+import { campaignSms, limitMessage } from "@/lib/marketing/sms-budget";
+import { smsDestination, permanentSmsCode, PermanentSmsError } from "@/lib/inbox/sms-policy";
+import { isMarketingPhoneSuppressed } from "@/lib/marketing/opt-out";
 import {
   EmailFolder,
   MessageDirection,
@@ -150,7 +153,9 @@ export async function sendPipelineFollowUp(params: {
     employeeName: params.employeeName,
     sequence: params.sequence,
   });
-  const smsBody = params.smsBody?.trim() || preview.sms;
+  const template = normalizePipelineFollowUpSettings(customer.company.pipelineFollowUpSettings)[stageKey(params.stage)][params.sequence - 1];
+  const enforceBudget = params.automated && template?.smsBudgetVersion === 1;
+  const smsBody = enforceBudget ? campaignSms(customer.company.name, preview.sms) : params.smsBody?.trim() || preview.sms;
   const emailSubject = params.emailSubject?.trim() || preview.emailSubject;
   const emailBody = params.emailBody?.trim() || preview.emailBody;
 
@@ -193,6 +198,7 @@ export async function sendPipelineFollowUp(params: {
     let smsSentAt = followUp.smsSentAt;
     let emailSentAt = followUp.emailSentAt;
     if ((params.method === "SMS" || params.method === "SMS_EMAIL") && !smsSentAt) {
+      if (enforceBudget && smsBody.length > 160) throw new PermanentSmsError(21617, limitMessage);
       if (!customer.phone) throw new Error("Customer has no phone number");
       if (customer.marketingSmsOptOut) throw new Error("Customer opted out of SMS");
       const from = (await getCompanyCallerId(params.companyId)) ?? customer.company.twilioPhone;
@@ -200,7 +206,7 @@ export async function sendPipelineFollowUp(params: {
       const sent = await sendSms({
         companyId: params.companyId,
         from,
-        to: normalizePhone(customer.phone),
+        to: customer.phone,
         body: smsBody,
         skipCompanyPrefix: true,
       });
@@ -276,7 +282,7 @@ export async function sendPipelineFollowUp(params: {
   } catch (error) {
     await prisma.pipelineFollowUp.update({
       where: { id: followUp.id },
-      data: { status: PipelineFollowUpStatus.FAILED, lastError: error instanceof Error ? error.message : "Follow-up failed" },
+      data: { status: params.automated && permanentSmsCode(error) ? PipelineFollowUpStatus.SKIPPED : PipelineFollowUpStatus.FAILED, lastError: error instanceof Error ? error.message : "Follow-up failed" },
     });
     throw error;
   }
@@ -406,7 +412,16 @@ export async function processDuePipelineFollowUps(limit = 75) {
           if (completed.has(sequence)) continue;
           const template = settings[stageKey(stage)][index];
           if (automationAnchor.getTime() + template.delayHours * 3600000 > now) continue;
-          const canSms = Boolean(customer.phone && !customer.marketingSmsOptOut);
+          let canSms = false;
+          if (customer.phone && !customer.marketingSmsOptOut) {
+            try {
+              const to = smsDestination(customer.phone);
+              canSms = !(await isMarketingPhoneSuppressed(company.id, to));
+            } catch (error) {
+              if (!permanentSmsCode(error)) throw error;
+              // Keep invalid records repairable without resubmitting them every five minutes.
+            }
+          }
           const canEmail = Boolean(customer.email && !customer.marketingEmailOptOut);
           if (!canSms && !canEmail) break;
           const method: RequestedMethod = canSms && canEmail ? "SMS_EMAIL" : canSms ? "SMS" : "EMAIL";

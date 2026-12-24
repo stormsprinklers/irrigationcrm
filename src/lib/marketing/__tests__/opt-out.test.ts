@@ -47,12 +47,14 @@ test("prefsAllOptedOut requires every channel off", () => {
   );
 });
 
-test("STOP and START match only when they are the whole message", () => {
+test("SMS opt-out phrases and explicit START are recognized", () => {
   assert.equal(isExactSmsStop("stop"), true);
   assert.equal(isExactSmsStop("STOP"), true);
   assert.equal(isExactSmsStop(" stop "), true);
-  assert.equal(isExactSmsStop("stop please"), false);
-  assert.equal(isExactSmsStop("please stop"), false);
+  assert.equal(isExactSmsStop("stop please"), true);
+  assert.equal(isExactSmsStop("please stop"), true);
+  for (const word of ["STOPALL", "cancel", "end", "Quit", "unsubscribe", "revoke", "optout", "opt out", "remove me"]) assert.ok(isExactSmsStop(word));
+  assert.equal(isExactSmsStop("Please stop by tomorrow"), false);
   assert.equal(isExactSmsStart("start"), true);
   assert.equal(isExactSmsStart("START"), true);
   assert.equal(isExactSmsStart("start again"), false);

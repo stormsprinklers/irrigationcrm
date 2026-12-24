@@ -4,7 +4,7 @@ export function normalizeSmsKeyword(body: string) {
 }
 
 export function isExactSmsStop(body: string) {
-  return normalizeSmsKeyword(body) === "STOP";
+  return /^(STOP|STOPALL|UNSUBSCRIBE|CANCEL|END|QUIT|REVOKE|OPTOUT|OPT OUT|STOP PLEASE|PLEASE STOP|REMOVE ME)[.!]?$/.test(normalizeSmsKeyword(body));
 }
 
 export function isExactSmsStart(body: string) {

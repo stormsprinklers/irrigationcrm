@@ -1,3 +1,5 @@
+import { overBudget, limitMessage } from "@/lib/marketing/sms-budget";
+import { smsUnits, smsCost } from "@/lib/marketing/sms-budget";
 import { NextRequest, NextResponse } from "next/server";
 import { CampaignStatus, CampaignType } from "@prisma/client";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -44,6 +46,22 @@ export async function GET(_request: NextRequest, { params }: Params) {
 
     if (!campaign) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
+    // Count all accepted SIDs, independent of the paginated recipient list.
+    const texts = await prisma.$queryRaw<Array<{ body: string | null; n: bigint }>>`
+      SELECT m.body, COUNT(*) AS n FROM (
+        SELECT DISTINCT "twilioMessageSid" FROM "CampaignRecipient"
+        WHERE "campaignId" = ${id} AND "twilioMessageSid" IS NOT NULL
+      ) r LEFT JOIN "Message" m ON m."twilioMessageSid" = r."twilioMessageSid"
+      GROUP BY m.body
+    `;
+    let segments = 0, accepted = 0, missing = 0;
+    for (const row of texts) {
+      accepted += Number(row.n);
+      if (!row.body) missing += Number(row.n);
+      else segments += Number(row.n) * smsUnits(row.body).segments;
+    }
+    const smsSpend = { accepted, missing, segments, estimate: smsCost(segments) };
+
     let flowMetrics = null;
     let performance = null;
     try {
@@ -69,6 +87,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
       updatedAt: campaign.updatedAt.toISOString(),
       flowMetrics,
       performance,
+      smsSpend,
       recipients: campaign.recipients.map((r) => ({
         ...r,
         sentAt: r.sentAt?.toISOString() ?? null,
@@ -102,6 +121,13 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       where: { id, companyId: user.companyId },
     });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+    if ((body.bodyText !== undefined || body.channel !== undefined) && (body.channel ?? existing.channel) === "SMS") {
+      const company = await prisma.company.findUniqueOrThrow({ where: { id: user.companyId }, select: { name: true } });
+      if (overBudget(company.name, String(body.bodyText ?? existing.bodyText))) {
+        return NextResponse.json({ error: limitMessage }, { status: 400 });
+      }
+    }
 
     if (body.status === "ARCHIVED") {
       const archived = await archiveCampaign(user.companyId, id);

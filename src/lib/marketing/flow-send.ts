@@ -1,8 +1,10 @@
+import { campaignSms, limitMessage } from "./sms-budget";
+import { PermanentSmsError } from "@/lib/inbox/sms-policy";
 import { CampaignChannel } from "@prisma/client";
 import { sendCompanyEmail } from "@/lib/inbox/email-branding";
 import { sendSms } from "@/lib/inbox/twilio";
 import { twilioSmsStatusCallbackUrl } from "@/lib/app-url";
-import { isContactBlocked, normalizePhone } from "@/lib/inbox/contacts";
+import { isContactBlocked } from "@/lib/inbox/contacts";
 import { phoneDigitsKey } from "@/lib/inbox/phone";
 import { Prisma } from "@prisma/client";
 import { marketingUnsubscribeUrl, oneClickUnsubscribeHeaders } from "@/lib/marketing/unsubscribe";
@@ -82,7 +84,7 @@ export async function sendCampaignMessage(params: {
     customer,
     property: params.property,
     subject: params.subject,
-    bodyText: ensureCampaignGreeting(campaignPlainBodyText(params.bodyHtml, params.bodyText)),
+    bodyText: channel === CampaignChannel.SMS ? params.bodyText : ensureCampaignGreeting(campaignPlainBodyText(params.bodyHtml, params.bodyText)),
     bodyHtml: params.bodyHtml,
   });
   const subject = personalized.subject;
@@ -137,13 +139,12 @@ export async function sendCampaignMessage(params: {
         });
         return false;
       }
-      const body = bodyText.includes("Reply STOP")
-        ? bodyText
-        : `${bodyText}\n\nReply STOP to opt out.`;
+      const body = campaignSms(campaign.company.name, bodyText);
+      if (body.length > 160) throw new PermanentSmsError(21617, limitMessage);
       const msg = await sendSms({
         companyId: campaign.companyId,
         from: fromPhone,
-        to: normalizePhone(customer.phone),
+        to: customer.phone,
         body,
         statusCallback: twilioSmsStatusCallbackUrl(),
       });

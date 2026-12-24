@@ -1,4 +1,5 @@
 "use client";
+import { SmsBudget } from "@/components/marketing/SmsBudget";
 
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -173,6 +174,7 @@ export default function PipelineSettingsPage() {
                     <label className="flex items-center gap-2 text-sm">After <Input className="w-24" type="number" min={1} value={item.delayHours} onChange={(e) => update(stage, index, "delayHours", Number(e.target.value))} /> hours</label>
                   </div>
                   <label className="block text-sm font-medium">SMS<textarea className="mt-1 min-h-24 w-full rounded-md border bg-background p-3 font-normal" value={item.sms} onChange={(e) => update(stage, index, "sms", e.target.value)} /></label>
+                  <SmsBudget text={item.sms} />
                   <label className="block text-sm font-medium">Email subject<Input className="mt-1" value={item.emailSubject} onChange={(e) => update(stage, index, "emailSubject", e.target.value)} /></label>
                   <label className="block text-sm font-medium">Email body<textarea className="mt-1 min-h-32 w-full rounded-md border bg-background p-3 font-normal" value={item.emailBody} onChange={(e) => update(stage, index, "emailBody", e.target.value)} /></label>
                 </div>

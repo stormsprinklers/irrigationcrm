@@ -1,3 +1,4 @@
+import { overBudget, limitMessage } from "@/lib/marketing/sms-budget";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { isCampaignEditable } from "@/lib/marketing/campaign-lifecycle";
@@ -27,6 +28,10 @@ export async function PUT(
 
     const body = await request.json();
     const nodes = (body.nodes ?? []) as CampaignFlowNodeInput[];
+    const company = await prisma.company.findUniqueOrThrow({ where: { id: user.companyId }, select: { name: true } });
+    if (nodes.some(node => node.type === "SEND_SMS" && overBudget(company.name, String(node.config?.bodyText ?? "")))) {
+      return NextResponse.json({ error: limitMessage }, { status: 400 });
+    }
     const saved = await saveCampaignFlowNodes(id, nodes);
     return NextResponse.json({ nodes: saved });
   } catch {

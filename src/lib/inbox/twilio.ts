@@ -1,3 +1,5 @@
+import { smsDestination, submitUnlessSuppressed, permanentSmsCode } from "./sms-policy";
+import { isMarketingPhoneSuppressed, suppressMarketingPhone } from "@/lib/marketing/opt-out";
 import { iosVoicePushCredentialSid } from "@/lib/voice/push-credential";
 import twilio from "twilio";
 import type { NextRequest } from "next/server";
@@ -134,7 +136,8 @@ export async function sendSms(params: {
   /** Reserved for private system flows whose own identity prefix is intentional. */
   skipCompanyPrefix?: boolean;
 }) {
-  assertEnvironmentRecipientAllowed("sms", params.to);
+  const to = smsDestination(params.to, params.from);
+  assertEnvironmentRecipientAllowed("sms", to);
   if (!params.bypassCommsFreeze) {
     await assertOutboundCommsEnabled(params.companyId, "sms");
   }
@@ -159,14 +162,22 @@ export async function sendSms(params: {
       );
     }
   }
-  return client.messages.create({
-    to: params.to,
-    body: body || undefined,
-    mediaUrl: params.mediaUrl?.length ? params.mediaUrl : undefined,
-    statusCallback: params.statusCallback,
-    ...(messagingServiceSid
-      ? { messagingServiceSid, from: params.from }
-      : { from: params.from }),
+  return submitUnlessSuppressed(
+    () => isMarketingPhoneSuppressed(params.companyId, to),
+    () => suppressMarketingPhone(params.companyId, to),
+    () => client.messages.create({
+        to,
+        body: body || undefined,
+        mediaUrl: params.mediaUrl?.length ? params.mediaUrl : undefined,
+        statusCallback: params.statusCallback,
+        ...(messagingServiceSid
+          ? { messagingServiceSid, from: params.from }
+          : { from: params.from }),
+    }),
+  ).catch((error: unknown) => {
+    const code = permanentSmsCode(error);
+    console.error("SMS submission blocked or rejected", { companyId: params.companyId, code });
+    throw error;
   });
 }
 

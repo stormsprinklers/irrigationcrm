@@ -1,4 +1,5 @@
 "use client";
+import { SmsBudget } from "./SmsBudget";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -1507,6 +1508,7 @@ function NodeConfigEditor({
           onChange={(next) => onConfigChange({ ...config, bodyText: next })}
           placeholder="Reply STOP to opt out will be appended."
         />
+          <SmsBudget text={bodyText} />
         <p className="mt-1 text-xs text-muted-foreground">
           Click a highlighted variable to set the text used when that customer info is missing.
         </p>

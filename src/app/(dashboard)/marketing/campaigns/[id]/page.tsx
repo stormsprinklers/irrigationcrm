@@ -156,6 +156,7 @@ type CampaignDetail = {
     clickedAt: string | null;
     clickCount: number;
   }>;
+  smsSpend?: { accepted: number; missing: number; segments: number; estimate: string };
   performance?: CampaignPerformance | null;
 };
 
@@ -284,6 +285,16 @@ export default function MarketingCampaignDetailPage() {
           </div>
         }
       />
+
+      {campaign.smsSpend && (campaign.channel === "SMS" || campaign.smsSpend.accepted > 0) && (
+        <section className="mb-5 rounded-xl border bg-card p-4">
+          <h2 className="text-sm font-medium">Estimated SMS spend</h2>
+          <p className="my-1 text-xl font-semibold">{campaign.smsSpend.estimate}</p>
+          <p className="text-sm">{campaign.smsSpend.accepted.toLocaleString()} submitted texts · {campaign.smsSpend.segments.toLocaleString()} estimated segments</p>
+          <p className="text-xs text-muted-foreground">US outbound SMS with estimated carrier fees. Excludes replies, registration and taxes.
+            {campaign.smsSpend.missing > 0 && " Excludes " + campaign.smsSpend.missing + " texts with unavailable content."}</p>
+        </section>
+      )}
 
       {campaign.performance ? (
         <CampaignPerformanceDashboard performance={campaign.performance} />

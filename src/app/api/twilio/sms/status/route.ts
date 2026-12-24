@@ -1,3 +1,4 @@
+import { suppressMarketingPhone } from "@/lib/marketing/opt-out";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { parseTwilioWebhook } from "@/lib/voice/webhook";
@@ -30,6 +31,18 @@ export async function POST(request: NextRequest) {
   const errorMessage = params.ErrorMessage?.trim() || null;
   const terminalFailure =
     messageStatus === "failed" || messageStatus === "undelivered";
+
+  if (terminalFailure && errorCode === "21610" && params.To) {
+    const message = await prisma.message.findUnique({
+      where: { twilioMessageSid: messageSid },
+      select: { conversation: { select: { companyId: true } } },
+    });
+    const companyId = message?.conversation.companyId ?? (await prisma.campaignRecipient.findFirst({
+      where: { twilioMessageSid: messageSid },
+      select: { campaign: { select: { companyId: true } } },
+    }))?.campaign.companyId;
+    if (companyId) await suppressMarketingPhone(companyId, params.To);
+  }
 
   await prisma.message.updateMany({
     where: { twilioMessageSid: messageSid },

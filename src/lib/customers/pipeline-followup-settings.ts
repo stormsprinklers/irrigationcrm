@@ -4,6 +4,7 @@ import { resolveNotificationTimezone } from "@/lib/notifications/timezone";
 export type PipelineFollowUpTemplate = {
   delayHours: number;
   sms: string;
+  smsBudgetVersion?: 1;
   emailSubject: string;
   emailBody: string;
 };
@@ -25,19 +26,22 @@ export const DEFAULT_PIPELINE_FOLLOW_UP_SETTINGS: PipelineFollowUpSettings = {
   lead: [
     {
       delayHours: 24,
-      sms: "Hey {customer first name}! This is {employee} from {company}, just wanted to check if you're still interested in getting a quote?",
+      smsBudgetVersion: 1,
+      sms: "Hi {customer first name}, this is {employee}. Would you still like a quote?",
       emailSubject: "Still interested in a quote?",
       emailBody: "Hi {customer first name}! This is {employee} with {company}. Just wanted to follow up and see if you're still interested in getting a quote from us! We'd love to help you out. Just reply to this email and we'll get the ball rolling! Thanks! {employee}, {company}",
     },
     {
       delayHours: 72,
-      sms: "Hey {customer first name} it's {employee} just circling back to see if you're still wanting a quote. We are a local family-owned business and would love to get you some pricing sent over if you're still interested.",
+      smsBudgetVersion: 1,
+      sms: "Hi {customer first name}, can I help you get pricing for your project?",
       emailSubject: "We'd love to earn your business!",
       emailBody: "Hey {customer first name}! Just checking back in! We're a local, family-owned business, and we'd love the opportunity to earn your business. If you're still interested, we'd be happy to put together some pricing for you. No pressure at all! Looking forward to hearing from you! {employee}, {company}",
     },
     {
       delayHours: 168,
-      sms: "Hey {customer first name}, just checking in once more before I take you off our list. Do you still want a quote?",
+      smsBudgetVersion: 1,
+      sms: "Hi {customer first name}, should I keep your quote request open?",
       emailSubject: "Should we close out your request?",
       emailBody: "Hi {customer first name}, I've reached out a couple of times and haven't heard back, so I wanted to check in one last time before we close out your request. Are you still interested in receiving a quote, or have your plans changed? Either way, a quick reply would be appreciated! Thanks! {employee}, {company}",
     },
@@ -45,19 +49,22 @@ export const DEFAULT_PIPELINE_FOLLOW_UP_SETTINGS: PipelineFollowUpSettings = {
   qualified: [
     {
       delayHours: 24,
-      sms: "Hey {customer first name} it's {employee} just making sure you guys got that quote we sent over? I'm here if you have any questions or concerns.",
+      smsBudgetVersion: 1,
+      sms: "Hi {customer first name}, did you get our quote? I'm happy to answer questions.",
       emailSubject: "Any questions about your quote?",
       emailBody: "Hey {customer first name}! This is {employee} from {company}. Just wanted to make sure you received the quote we sent over! Do you have any questions about the pricing or what's included? We'd be happy to walk through anything with you. Looking forward to hearing your thoughts! {employee}, {company}",
     },
     {
       delayHours: 72,
-      sms: "Hey {customer first name}, just wanted to make sure you know we are licensed and insured and have 10+ years of combined experience. When would you like to schedule?",
+      smsBudgetVersion: 1,
+      sms: "Hi {customer first name}, would you like to schedule your project?",
       emailSubject: "Ready to get your project scheduled?",
       emailBody: "Hi {customer first name}! Just wanted to follow up on your quote! As a reminder, we're a locally owned, licensed and insured company with over 10 years of combined experience. We take a lot of pride in our work and would love the opportunity to show you why our customers trust us. We'd love to get your project on the schedule. Is there a particular date or timeframe that would work best for you? Thanks! {employee}, {company}",
     },
     {
       delayHours: 168,
-      sms: "Hi {customer first name}, thank you for considering our small business for this job. Is it safe to assume you're no longer interested or found someone else to handle the project for you?",
+      smsBudgetVersion: 1,
+      sms: "Hi {customer first name}, are you still considering our quote or have your plans changed?",
       emailSubject: "Have your plans changed?",
       emailBody: "Hey {customer first name}, thank you again for considering {company} for your project! I haven't heard back, so I wanted to check in one last time. Is it safe to assume you've decided to go another direction or are no longer interested? No hard feelings either way! We'd just love to know so we can update our schedule. Thanks again for considering our small business! {employee}, {company}",
     },
@@ -71,6 +78,7 @@ function validTemplate(value: unknown, fallback: PipelineFollowUpTemplate) {
     delayHours: Number.isFinite(Number(item.delayHours)) && Number(item.delayHours) > 0
       ? Math.round(Number(item.delayHours))
       : fallback.delayHours,
+    ...(item.smsBudgetVersion === 1 ? { smsBudgetVersion: 1 as const } : {}),
     sms: typeof item.sms === "string" && item.sms.trim() ? item.sms : fallback.sms,
     emailSubject:
       typeof item.emailSubject === "string" && item.emailSubject.trim()

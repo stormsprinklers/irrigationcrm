@@ -1,4 +1,7 @@
 "use client";
+import { SmsBudget } from "./SmsBudget";
+import { useCompanyBrand } from "@/components/layout/CompanyBrandProvider";
+import { overBudget, limitMessage } from "@/lib/marketing/sms-budget";
 
 import { useRef, useState } from "react";
 import { format } from "date-fns";
@@ -93,8 +96,14 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
+  const { brand } = useCompanyBrand();
   async function saveDraft(navigateToDraft = false) {
     if (savingRef.current) return null;
+    if (isBlast ? channel === "SMS" && overBudget(brand.companyName, form.bodyText)
+      : form.flowNodes.some(n => n.type === "SEND_SMS" && overBudget(brand.companyName, String(n.config.bodyText ?? "")))) {
+      toast.error(limitMessage);
+      return null;
+    }
     if (!form.name.trim()) {
       toast.error("Campaign name is required");
       return null;
@@ -280,6 +289,7 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
               onChange={(next) => update("bodyText", next)}
               placeholder="Your SMS message. Reply STOP to opt out will be appended."
             />
+          <SmsBudget text={form.bodyText} />
             <p className="text-xs text-muted-foreground">
               Click a highlighted variable to set the text used when that customer info is missing.
             </p>

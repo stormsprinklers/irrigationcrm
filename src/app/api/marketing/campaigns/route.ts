@@ -1,3 +1,4 @@
+import { overBudget, limitMessage } from "@/lib/marketing/sms-budget";
 import { NextRequest, NextResponse } from "next/server";
 import { CampaignChannel, CampaignStatus, CampaignType } from "@prisma/client";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -70,6 +71,13 @@ export async function POST(request: NextRequest) {
       return badRequestResponse("Invalid channel");
     }
 
+    if (channel === "SMS" || Array.isArray(steps)) {
+      const company = await prisma.company.findUniqueOrThrow({ where: { id: user.companyId }, select: { name: true } });
+      if ((channel === "SMS" && overBudget(company.name, String(bodyText))) ||
+          (Array.isArray(steps) && steps.some(step => (step.channel ?? channel) === "SMS" && overBudget(company.name, String(step.bodyText ?? ""))))) {
+        return badRequestResponse(limitMessage);
+      }
+    }
     const campaignType = CampaignType.DRIP;
 
     const campaign = await prisma.campaign.create({

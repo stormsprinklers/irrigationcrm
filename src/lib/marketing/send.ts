@@ -1,3 +1,5 @@
+import { campaignSms, limitMessage } from "./sms-budget";
+import { PermanentSmsError, permanentSmsCode } from "@/lib/inbox/sms-policy";
 import {
   CampaignChannel,
   CampaignEnrollmentStatus,
@@ -183,7 +185,7 @@ async function sendToRecipient(
 ) {
   const channel = content?.channel ?? campaign.channel;
   let subject = content?.subject ?? campaign.subject ?? campaign.name;
-  let bodyText = ensureCampaignGreeting(
+  let bodyText = channel === CampaignChannel.SMS ? (content?.bodyText ?? campaign.bodyText) : ensureCampaignGreeting(
     campaignPlainBodyText(content?.bodyHtml ?? campaign.bodyHtml, content?.bodyText ?? campaign.bodyText)
   );
   let bodyHtml = content?.bodyHtml ?? campaign.bodyHtml;
@@ -320,13 +322,12 @@ async function sendToRecipient(
       });
       return false;
     }
-    const body = bodyText.includes("Reply STOP")
-      ? bodyText
-      : `${bodyText}\n\nReply STOP to opt out.`;
+    const body = campaignSms(campaign.company.name, bodyText);
+    if (body.length > 160) throw new PermanentSmsError(21617, limitMessage);
     const msg = await sendSms({
       companyId: campaign.companyId,
       from: fromPhone,
-      to: normalizePhone(phone),
+      to: phone,
       body,
       statusCallback: twilioSmsStatusCallbackUrl(),
     });
@@ -669,8 +670,16 @@ export async function processDripSends() {
       if (step.channel === CampaignChannel.EMAIL) counts.email++;
       else counts.sms++;
       sentCounts.set(campaign.id, counts);
-    } catch {
-      continue;
+    } catch (error) {
+      const code = permanentSmsCode(error);
+      if (step.channel !== CampaignChannel.SMS || !code) continue;
+      await prisma.campaignRecipient.update({
+        where: { id: recipient.id },
+        data: {
+          status: code === 21610 ? "opt_out" : "failed",
+          error: error instanceof Error ? error.message : "Permanent SMS rejection " + code,
+        },
+      });
     }
 
     const nextIndex = enrollment.currentStepIndex + 1;
