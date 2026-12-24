@@ -17,10 +17,29 @@ export function pilotMatches(raw:unknown,to:string|undefined|null,from:string){
   return cfg.success && cfg.data.number===to && cfg.data.tester===from;
 }
 
-type Search=z.infer<typeof rehearsalTools.find_windows>;
+type Search=z.infer<typeof rehearsalTools.find_windows> & {areaId:string};
+async function cityArea(companyId:string,city:string){
+  const codes=cityZips(city);
+  if(!codes.length)return null;
+  const matches=await prisma.serviceAreaZip.findMany({where:{zipCode:{in:codes},serviceArea:{companyId}},
+    select:{serviceAreaId:true},distinct:["serviceAreaId"]});
+  return matches.length===1?matches[0].serviceAreaId:null;
+}
+export function windowWording(options:{label:string}[]){
+  if(!options.length)return "What other day works for you?";
+  let lastDay="";
+  const labels=options.map(({label})=>{
+    const [day,time]=label.split(" · ");
+    if(!time)return label;
+    const prefix=day===lastDay?"":day+" ";
+    lastDay=day;
+    return prefix+time.replaceAll(":00","").replace(" – "," to ");
+  });
+  return new Intl.ListFormat("en-US",{type:"disjunction"}).format(labels)+". What time works best for you?";
+}
 type WindowOption={windowId:string;label:string;startAt:string;endAt:string};
 export async function windows(companyId:string, query:Search) {
-  const area=await resolveServiceAreaByZip(companyId,query.zip);
+  const area=query.areaId && await prisma.serviceArea.findFirst({where:{id:query.areaId,companyId},select:{id:true}});
   if(!area) return [];
   const company=await prisma.company.findUniqueOrThrow({where:{id:companyId},select:{
     timezone:true,businessHours:true,bookingLeadTimeHours:true,onlineBookingSlotMinutes:true
@@ -66,7 +85,7 @@ export async function windows(companyId:string, query:Search) {
   return options;
 }
 type Proposal={action:"book"|"move"|"cancel";proposalId:string;expires:number;issue:string;window?:WindowOption;turns:number};
-export type State={pilot:true;verified?:boolean;attempts?:number;query?:Search;options?:WindowOption[];pending?:Proposal;visit?:string;cancelled?:boolean;review?:string};
+export type State={pilot:true;city?:string;areaId?:string;contact?:{firstName:string;lastName:string;streetAddress:string;city:string};verified?:boolean;attempts?:number;query?:Search;options?:WindowOption[];pending?:Proposal;visit?:string;cancelled?:boolean;review?:string};
 export async function simulate(state:State,tool:RehearsalTool,raw:unknown,companyId:string,turns:number,reply=""){
   switch(tool){
     case "website_estimate":{
@@ -77,13 +96,14 @@ export async function simulate(state:State,tool:RehearsalTool,raw:unknown,compan
     }
     case "check_area":{
       const {city,zip}=rehearsalTools[tool].parse(raw);
-      if(zip)return {covered:!!await resolveServiceAreaByZip(companyId,zip)};
-      const codes=city?cityZips(city):[];
-      const match=codes.length && await prisma.serviceAreaZip.findFirst({
-        where:{zipCode:{in:codes},serviceArea:{companyId}},select:{zipCode:true}
-      });
-      return match ? {covered:true,city,bookingRequiresZip:true}
-        : {covered:null,askForZip:true};
+      const areaId=city?await cityArea(companyId,city):zip?(await resolveServiceAreaByZip(companyId,zip))?.id:null;
+      if(!areaId)return {covered:null,staffReviewRequired:true};
+      if(state.city!==city||state.areaId!==areaId){
+        delete state.pending; delete state.options; delete state.query; delete state.contact;
+      }
+      state.areaId=areaId;
+      if(city)state.city=city;else delete state.city;
+      return {covered:true,city};
     }
     case "verify_test_visit":{
       const {reference}=rehearsalTools[tool].parse(raw);
@@ -93,16 +113,31 @@ export async function simulate(state:State,tool:RehearsalTool,raw:unknown,compan
       return {fictionalVisit:state.cancelled?"Cancelled":state.visit??"Demo sprinkler repair next month, morning"};
     }
     case "find_windows":{
-      state.query=rehearsalTools[tool].parse(raw);
+      const input=rehearsalTools[tool].parse(raw);
+      const city=input.city??state.city;
       delete state.pending;
+      delete state.options;
+      delete state.query;
+      if(!city)return {wording:"What city is the property in?"};
+      const areaId=await cityArea(companyId,city);
+      if(!areaId)return {staffReviewRequired:true,wording:"Could I have the full service address for staff review?"};
+      if(state.city!==city)delete state.contact;
+      state.city=city;
+      state.areaId=areaId;
+      state.query={...input,city,areaId};
       state.options=await windows(companyId,state.query);
-      return state.options.length?{windows:state.options}:{staffReviewRequired:true};
+      return {windows:state.options,wording:windowWording(state.options)};
     }
     case "prepare_visit":{
       const a=rehearsalTools[tool].parse(raw);
       if(a.action!=="book"&&(!state.verified||state.cancelled))return {error:"Verify an active demo visit first."};
       const window=state.options?.find(w=>w.windowId===a.windowId);
       if(a.action!=="cancel"&&!window)return {error:"Select an offered window first."};
+      if(a.action==="book"){
+        if(!a.streetAddress||!state.city)return {error:"Ask for the full street address."};
+        if(!a.firstName||!a.lastName)return {error:"Ask only for missing first or last name."};
+        state.contact={firstName:a.firstName,lastName:a.lastName,streetAddress:a.streetAddress,city:state.city};
+      }
       const proposalId=randomUUID();
       state.pending={proposalId,action:a.action,issue:a.issue,expires:Date.now()+480000,turns,...(a.action==="cancel"?{}:{window})};
       return {proposalId,action:a.action,window:state.pending.window?.label,issue:a.issue,askForConfirmation:true};

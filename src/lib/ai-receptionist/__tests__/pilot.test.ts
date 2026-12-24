@@ -1,7 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cityZips, estimate, ranges, rehearsalPrompt, rehearsalTools, schemas, pilotTag } from "../pilot";
-import { pilotMatches, simulate, type State } from "../pilot-service";
+import { pilotMatches, simulate, windowWording, type State } from "../pilot-service";
+
+test("read the date once and stop after asking for a choice",()=>{
+  const text=windowWording(["8:00 AM – 10:00 AM","10:00 AM – 12:00 PM"].map(time=>({label:"Monday, Dec 28 · "+time})));
+  assert.equal(text,"Monday, Dec 28 8 AM to 10 AM or 10 AM to 12 PM. What time works best for you?");
+});
+
+test("a new booking needs the street and both names but no ZIP",async()=>{
+  const s:State={pilot:true,city:"Provo",options:[{windowId:"a",label:"Monday",startAt:"a",endAt:"b"}]};
+  const a={action:"book",issue:"tune-up",windowId:"a",authorized:true,attending:true};
+  const contact={firstName:"Alex",lastName:"Example",streetAddress:"123 Demo St"};
+  for(const field of Object.keys(contact)){
+    assert.ok("error" in await simulate(s,"prepare_visit",{...a,...contact,[field]:undefined},"test",1));
+    assert.ok(!s.pending);
+  }
+  await simulate(s,"prepare_visit",{...a,...contact},"test",1);
+  assert.deepEqual(s.contact,{...contact,city:"Provo"});
+  assert.ok(s.pending);
+});
 
 test("rehearsal requires both the tester and destination and an enabled node",()=>{
   const cfg={enabled:true,mode:pilotTag,number:"+18015550101",tester:"+18015550102"};

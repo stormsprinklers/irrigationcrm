@@ -15,6 +15,7 @@ import "dotenv/config";
 import http from "http";
 import { randomUUID } from "crypto";
 import { priceInstruction } from "./price-response.js";
+import { PilotTurns } from "./turns.js";
 import { WebSocketServer, WebSocket } from "ws";
 
 const SIDEBAND_MODE = process.env.SIDEBAND_MODE === "owner-assistant" ? "owner-assistant" : "receptionist";
@@ -103,6 +104,7 @@ async function appendTranscript(bearer: string, text: string) {
 }
 
 class CallBridge {
+  private pilotTurns = new PilotTurns();
   private openai: WebSocket | null = null;
   private streamSid: string | null = null;
   private session: SessionBootstrap | null = null;
@@ -196,7 +198,7 @@ class CallBridge {
                 prefix_padding_ms: 300,
                 silence_duration_ms: 850,
                 interrupt_response: true,
-                create_response: true,
+                create_response: !this.session.rehearsalGreeting,
               },
               transcription: { model: "whisper-1" },
             },
@@ -315,6 +317,7 @@ class CallBridge {
 
     // Caller started talking — stop AI audio immediately.
     if (type === "input_audio_buffer.speech_started") {
+      this.pilotTurns.started(String(event.item_id || ""));
       this.bargeIn();
       return;
     }
@@ -354,6 +357,17 @@ class CallBridge {
       type === "conversation.item.input_audio.transcription.completed"
     ) {
       const transcript = String(event.transcript || "");
+      if (this.session?.rehearsalGreeting) {
+        const id=String(event.item_id || "");
+        if (!this.pilotTurns.accept(id,transcript)) return;
+        const turn=this.pilotTurns.turn;
+        // Persist the caller turn before allowing confirmation tools to run.
+        await appendTranscript(this.session.toolBearer, `\nCaller: ${transcript}`);
+        if(turn===this.pilotTurns.turn && this.openai?.readyState===WebSocket.OPEN) {
+          this.openai.send(JSON.stringify({type:"response.create",response:{output_modalities:["audio"]}}));
+        }
+        return;
+      }
       if (transcript && this.session) {
         await appendTranscript(this.session.toolBearer, `\nCaller: ${transcript}`);
       }
@@ -389,6 +403,7 @@ class CallBridge {
 
   private async handleToolCall(callId: string, name: string, argText: string) {
     if (!this.session || !this.openai) return;
+    const turn=this.pilotTurns.turn;
     let args: unknown = {};
     try {
       args = JSON.parse(argText || "{}");
@@ -433,13 +448,17 @@ class CallBridge {
       return;
     }
 
+    if(this.session.rehearsalGreeting && turn!==this.pilotTurns.turn)return;
     // Per-response instructions take priority over the general session prompt.
     // Never ask the model to fill in missing prices after a failed lookup.
+    const wording=(result as {data?:{wording?:string}}|null)?.data?.wording;
     const pilotInstruction = name === "website_estimate"
       ? priceInstruction(result)
+      : name==="find_windows" && this.session.rehearsalGreeting && ok && wording
+        ? `Say exactly this, then stop and wait. No additional words: ${wording}`
       : name === "check_area" && this.session.rehearsalGreeting
-        ? "Use the coverage result. If the city is covered, say yes and ask what they need. No ZIP until booking or unclear coverage, no service menu. Never guess prices. Ask at most one question."
-        : undefined;
+        ? "Answer the coverage question briefly. Remember the city. Never ask ZIP. Ask what they need only if unknown, then stop. No service menu."
+        : this.session.rehearsalGreeting ? "One short sentence, at most one question, then stop. Use the tool result. Never ask ZIP or assume an answer. No filler." : undefined;
     this.openai.send(
       JSON.stringify({
         type: "response.create",
@@ -535,6 +554,7 @@ const server = http.createServer((_req, res) => {
     mode: SIDEBAND_MODE,
     separateMediaBudget: true,
     verifiedPriceResponses: true,
+    waitForCaller: true,
     port: PORT,
     issues,
   }));
