@@ -5,7 +5,7 @@ import { getStaffOnlineBookingSlots } from "@/lib/booking/staff-availability";
 import { formatSlotLabel, clampOnlineBookingSlotMinutes } from "@/lib/booking/availability";
 import { resolveServiceAreaByZip } from "@/lib/service-areas";
 import { hashToolArgs } from "./auth";
-import { pilotTag, rehearsalTools, estimate, type RehearsalTool } from "./pilot";
+import { cityZips, pilotTag, rehearsalTools, estimate, type RehearsalTool } from "./pilot";
 import { z } from "zod";
 
 export const pilotConfig = z.object({
@@ -69,8 +69,22 @@ type Proposal={action:"book"|"move"|"cancel";proposalId:string;expires:number;is
 export type State={pilot:true;verified?:boolean;attempts?:number;query?:Search;options?:WindowOption[];pending?:Proposal;visit?:string;cancelled?:boolean;review?:string};
 export async function simulate(state:State,tool:RehearsalTool,raw:unknown,companyId:string,turns:number,reply=""){
   switch(tool){
-    case "website_estimate":return estimate(rehearsalTools[tool].parse(raw).service);
-    case "check_area":return {covered:!!await resolveServiceAreaByZip(companyId,rehearsalTools[tool].parse(raw).zip)};
+    case "website_estimate":{
+      const {service,zones}=rehearsalTools[tool].parse(raw);
+      const result=estimate(service,zones);
+      if("assessmentRequired" in result)state.review="Pricing unavailable: "+service;
+      return result;
+    }
+    case "check_area":{
+      const {city,zip}=rehearsalTools[tool].parse(raw);
+      if(zip)return {covered:!!await resolveServiceAreaByZip(companyId,zip)};
+      const codes=city?cityZips(city):[];
+      const match=codes.length && await prisma.serviceAreaZip.findFirst({
+        where:{zipCode:{in:codes},serviceArea:{companyId}},select:{zipCode:true}
+      });
+      return match ? {covered:true,city,bookingRequiresZip:true}
+        : {covered:null,askForZip:true};
+    }
     case "verify_test_visit":{
       const {reference}=rehearsalTools[tool].parse(raw);
       state.attempts=(state.attempts??0)+1;
@@ -126,7 +140,8 @@ export async function runPilot(call:ReceptionistCall,name:string,args:unknown){
   try{
     data=await simulate(state,tool,args,call.companyId,call.transcript.match(/^Caller:/gm)?.length??0,call.transcript.split(/^Caller:/m).pop()?.split("\n")[0]);
   }catch(e){
-    data={error:e instanceof z.ZodError?"Check required details with the caller.":"Unavailable. Request staff review."};
+    data={error:tool==="website_estimate"?"Price unavailable. Do not give any numbers. Offer staff review.":
+      e instanceof z.ZodError?"Check required details with the caller.":"Unavailable. Request staff review."};
   }
   const error="error" in data?data.error:null;
   await prisma.$transaction(async tx=>{

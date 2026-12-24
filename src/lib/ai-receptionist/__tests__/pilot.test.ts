@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { estimate, ranges, rehearsalPrompt, rehearsalTools, schemas, pilotTag } from "../pilot";
+import { cityZips, estimate, ranges, rehearsalPrompt, rehearsalTools, schemas, pilotTag } from "../pilot";
 import { pilotMatches, simulate, type State } from "../pilot-service";
 
 test("rehearsal requires both the tester and destination and an enabled node",()=>{
@@ -10,12 +10,28 @@ test("rehearsal requires both the tester and destination and an enabled node",()
   assert.ok(!pilotMatches(cfg,cfg.tester,cfg.tester));
   assert.ok(!pilotMatches({...cfg,enabled:false},cfg.number,cfg.tester));
 });
-test("no phone flat rates, promotions or financial actions",()=>{
+test("city lookup works without a ZIP and does not guess a city",()=>{
+  assert.ok(cityZips(" Provo, UT ").includes("84604"));
+  assert.ok(cityZips("Orem").includes("84058"));
+  assert.deepEqual(cityZips("Pro"),[]);
+  assert.deepEqual(rehearsalTools.check_area.parse({city:"Provo"}),{city:"Provo"});
+});
+test("seasonal prices follow the published zone thresholds",async()=>{
+  for(const [service,zones,price] of [["tune_up",1,299],["tune_up",8,299],["tune_up",9,324],["winterization",10,199],["winterization",12,229]] as const){
+    const result=await simulate({pilot:true},"website_estimate",{service,zones},"test",0);
+    assert.ok("wording" in result && result.wording?.includes("$"+price+"."));
+  }
+  assert.match(estimate("tune_up").wording,/\$299.*8 zones.*\$25/);
+  assert.match(estimate("winterization").wording,/\$199.*10 zones.*\$15/);
+  assert.doesNotMatch(estimate("other").wording,/\d/);
+  assert.throws(()=>rehearsalTools.website_estimate.parse({service:"tune_up",zones:-1}));
+});
+test("repairs stay ranges, no promotions or financial actions",()=>{
   for(const [service,[low,high]] of Object.entries(ranges)){
     assert.ok(low<high);
     assert.match(estimate(service).wording!,/roughly \$\d+ to \$\d+/i);
   }
-  assert.ok(estimate("winterization").assessmentRequired);
+  assert.ok(estimate("unknown").assessmentRequired);
   const p=rehearsalPrompt("Demo","America/Denver","Fee is $39.99\nSeasonal discount until September","Friendly");
   assert.doesNotMatch(p,/39\.99|September/);
   assert.deepEqual(Object.keys(rehearsalTools),["website_estimate","check_area","find_windows","verify_test_visit","prepare_visit","confirm_visit","request_help"]);

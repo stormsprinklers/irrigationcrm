@@ -14,6 +14,7 @@
 import "dotenv/config";
 import http from "http";
 import { randomUUID } from "crypto";
+import { priceInstruction } from "./price-response.js";
 import { WebSocketServer, WebSocket } from "ws";
 
 const SIDEBAND_MODE = process.env.SIDEBAND_MODE === "owner-assistant" ? "owner-assistant" : "receptionist";
@@ -432,14 +433,21 @@ class CallBridge {
       return;
     }
 
+    // Per-response instructions take priority over the general session prompt.
+    // Never ask the model to fill in missing prices after a failed lookup.
+    const pilotInstruction = name === "website_estimate"
+      ? priceInstruction(result)
+      : name === "check_area" && this.session.rehearsalGreeting
+        ? "Use the coverage result. If the city is covered, say yes and ask what they need. No ZIP until booking or unclear coverage, no service menu. Never guess prices. Ask at most one question."
+        : undefined;
     this.openai.send(
       JSON.stringify({
         type: "response.create",
         response: {
           output_modalities: ["audio"],
-          instructions: handoff
+          instructions: pilotInstruction ?? (handoff
             ? "Briefly apologize that transfer failed and offer voicemail or to try again."
-            : "Continue the conversation. If you just asked a question, stop and wait for the caller.",
+            : "Continue the conversation. If you just asked a question, stop and wait for the caller."),
         },
       })
     );
@@ -526,6 +534,7 @@ const server = http.createServer((_req, res) => {
     service: `${SIDEBAND_MODE}-sideband`,
     mode: SIDEBAND_MODE,
     separateMediaBudget: true,
+    verifiedPriceResponses: true,
     port: PORT,
     issues,
   }));
