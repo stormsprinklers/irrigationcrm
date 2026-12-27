@@ -31,6 +31,7 @@ export function GoogleAdsConnectionPanel() {
   const [loadingCustomers, setLoadingCustomers] = useState(false);
   const [savingCustomer, setSavingCustomer] = useState(false);
   const [settingUpPipeline, setSettingUpPipeline] = useState(false);
+  const [pipelineIssue, setPipelineIssue] = useState<string | null>(null);
 
   const redirectUri =
     typeof window !== "undefined"
@@ -94,6 +95,7 @@ export function GoogleAdsConnectionPanel() {
         }),
       });
       const data = await readJsonResponse<{ error?: string; setupError?: string | null }>(res);
+      setPipelineIssue(data.setupError ?? null);
       if (!res.ok) throw new Error(data.error ?? "Failed to save account");
       toast.success(
         customer.suggestedLoginCustomerId
@@ -115,6 +117,7 @@ export function GoogleAdsConnectionPanel() {
 
   async function setupPipelineConversions() {
     setSettingUpPipeline(true);
+    setPipelineIssue(null);
     try {
       const res = await fetch("/api/marketing/google-ads/pipeline-conversions", { method: "PUT" });
       const data = await readJsonResponse<{ error?: string }>(res);
@@ -122,6 +125,7 @@ export function GoogleAdsConnectionPanel() {
       await loadStatus();
       toast.success("Google pipeline conversion actions are ready");
     } catch (err) {
+      setPipelineIssue(err instanceof Error ? err.message : "Could not validate conversion actions");
       toast.error(err instanceof Error ? err.message : "Failed to configure conversion actions", {
         duration: 10000,
       });
@@ -332,6 +336,7 @@ export function GoogleAdsConnectionPanel() {
               {status.pipelineReady ? (status.pipelineActions.lead?.startsWith("customers/") ? "Validated" : "Ready") : "Setup needed"}
             </Badge>
           </div>
+          {pipelineIssue && <p role="alert" className="break-words text-sm text-destructive">{pipelineIssue}</p>}
           {status.pipelineReady ? (
             <div className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
               <span>Lead: {status.pipelineActions.lead}</span>
@@ -347,7 +352,7 @@ export function GoogleAdsConnectionPanel() {
               onClick={() => void setupPipelineConversions()}
             >
               {settingUpPipeline ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
-              Create conversion actions
+              Set up and validate actions
             </Button>
           )}
         </div>

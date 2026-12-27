@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pipelineDestination, validatePipelineActions } from "./pipeline-destination";
+import { managerError, pipelineDestination, validatePipelineActions } from "./pipeline-destination";
+
+test("shows Google field errors and omits customer values from live delivery errors", () => {
+  const error = {message:"There was a problem with the request.", details:[
+    {reason:"INVALID_ARGUMENT"}, {fieldViolations:[{field:"events[0]", reason:"INVALID_VALUE", description:"Test detail"}]},
+  ]};
+  assert.equal(managerError(error), "events[0] INVALID_VALUE");
+  assert.equal(managerError(error, true), "events[0] INVALID_VALUE Test detail");
+});
 
 test("routes conversions by owner, independently of client and manager login", () => {
   const managed = pipelineDestination("customers/9688/conversionActions/123", "7646", "9688");

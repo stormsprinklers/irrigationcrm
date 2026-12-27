@@ -2,7 +2,7 @@ import type { PipelineConversionPayloadInput } from "@/lib/meta/conversions-api"
 import { getGoogleAdsAccessToken } from "@/lib/google-ads/client";
 import { prisma } from "@/lib/prisma";
 
-import { INGEST_URL, pipelineDestination } from "./pipeline-destination";
+import { INGEST_URL, managerError, pipelineDestination } from "./pipeline-destination";
 
 const ACTION_FIELD = {
   LEAD: "googleAdsPipelineLeadActionId",
@@ -97,7 +97,7 @@ export async function sendGooglePipelineEvent(params: {
     error?: { message?: string; status?: string; code?: number };
   };
   if (!response.ok || result.error || !result.requestId) {
-    const error = new Error(result.error?.message || `Google returned HTTP ${response.status}`) as Error & {
+    const error = new Error(managerError(result.error) || `Google returned HTTP ${response.status}`) as Error & {
       status?: number;
       transient?: boolean;
     };

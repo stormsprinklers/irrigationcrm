@@ -3,6 +3,17 @@ import type { GooglePipelineConversionActions } from "./types";
 
 export const INGEST_URL = "https://datamanager.googleapis.com/v1/events:ingest";
 
+type Issue = { reason?: string; field?: string; description?: string };
+type ApiError = { message?: string; details?: (Issue & { fieldViolations?: Issue[] })[] };
+
+export function managerError(error: ApiError | undefined, synthetic = false) {
+  const details = error?.details ?? [];
+  const causes = details.flatMap(d => d.fieldViolations ?? []).slice(0, 3)
+    .map(v => [v.field, v.reason, synthetic ? v.description : null].filter(Boolean).join(" ")).filter(Boolean);
+  if (causes.length) return causes.join(" · ").slice(0, 600);
+  return [details.find(d => d.reason)?.reason, error?.message].filter(Boolean).join(" ").slice(0, 400);
+}
+
 export function pipelineDestination(action: string, client: string, login: string | null) {
   const match = /^customers\/(\d+)\/conversionActions\/(\d+)$/.exec(action);
   // Older direct-account installations stored just the numeric action ID.
@@ -43,8 +54,9 @@ export async function validatePipelineActions(
     });
     const result = await res.json().catch(() => null);
     if (!res.ok || !result || result.error || result.fieldWarnings?.length) {
-      throw new Error(`Data Manager validation for ${stage}: ${result?.error?.message ??
-        result?.fieldWarnings?.[0]?.message ?? "Check authorization or event format (" + res.status + ")"}`);
+      const issue = managerError(result?.error, true) || result?.fieldWarnings?.[0]?.message ||
+        result?.fieldWarnings?.[0]?.reason || "Check authorization or event format";
+      throw new Error(`Data Manager validation for ${stage} (HTTP ${res.status}): ${issue}`);
     }
   }));
 }
