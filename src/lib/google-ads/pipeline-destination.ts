@@ -2,6 +2,12 @@ import { createHash } from "node:crypto";
 import type { GooglePipelineConversionActions } from "./types";
 
 export const INGEST_URL = "https://datamanager.googleapis.com/v1/events:ingest";
+export const REFERENCE = "pipeline";
+
+export function findPipelineAction<T>(actions: Map<string,T>, name: string) {
+  // Some installations imported the same four stages through Sheets before Radar.
+  return actions.get(name) ?? actions.get(name.replace(/^CRM Pipeline - /, "Offline - "));
+}
 
 type Issue = { reason?: string; field?: string; description?: string };
 type ApiError = { message?: string; details?: (Issue & { fieldViolations?: Issue[] })[] };
@@ -23,6 +29,7 @@ export function pipelineDestination(action: string, client: string, login: strin
     throw new Error("Invalid Google Ads conversion destination");
   }
   return {
+    reference: REFERENCE,
     operatingAccount: { accountType: "GOOGLE_ADS", accountId },
     loginAccount: { accountType: "GOOGLE_ADS", accountId: login ?? accountId },
     productDestinationId,
@@ -43,6 +50,7 @@ export async function validatePipelineActions(
         validateOnly: true, encoding: "HEX",
         destinations: [pipelineDestination(action, owner, login)],
         events: [{
+          destinationReferences: [REFERENCE],
           eventTimestamp: new Date(Date.now() - 60000).toISOString(),
           transactionId: `validation-${stage}`, eventSource: "WEB",
           userData: { userIdentifiers: [{

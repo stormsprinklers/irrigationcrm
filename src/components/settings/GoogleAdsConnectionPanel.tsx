@@ -293,9 +293,10 @@ export function GoogleAdsConnectionPanel() {
             >
               <div>
                 <p className="font-medium">{customer.name}</p>
+                {customer.lookupError && <p role="alert" className="text-sm text-destructive">{customer.lookupError}</p>}
                 <p className="text-sm text-muted-foreground">
                   ID {customer.id}
-                  {customer.manager ? " · Manager account" : " · Client account"}
+                  {customer.lookupError ? " · Check access" : customer.manager ? " · Manager account" : " · Client account"}
                   {!customer.manager && customer.suggestedLoginCustomerId
                     ? ` · via MCC ${customer.suggestedLoginCustomerId}`
                     : ""}
@@ -333,7 +334,8 @@ export function GoogleAdsConnectionPanel() {
               </p>
             </div>
             <Badge variant={status.pipelineReady ? "success" : "outline"}>
-              {status.pipelineReady ? (status.pipelineActions.lead?.startsWith("customers/") ? "Validated" : "Ready") : "Setup needed"}
+              {status.pipelineReady ? (status.pipelineActions.lead?.startsWith("customers/") ? "Validated" : "Ready") :
+                status.pipelineActions.lead?.startsWith("customers/") ? "Validation pending" : "Setup needed"}
             </Badge>
           </div>
           {pipelineIssue && <p role="alert" className="break-words text-sm text-destructive">{pipelineIssue}</p>}

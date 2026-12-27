@@ -2,7 +2,7 @@ import type { PipelineConversionPayloadInput } from "@/lib/meta/conversions-api"
 import { getGoogleAdsAccessToken } from "@/lib/google-ads/client";
 import { prisma } from "@/lib/prisma";
 
-import { INGEST_URL, managerError, pipelineDestination } from "./pipeline-destination";
+import { INGEST_URL, managerError, pipelineDestination, REFERENCE } from "./pipeline-destination";
 
 const ACTION_FIELD = {
   LEAD: "googleAdsPipelineLeadActionId",
@@ -40,7 +40,8 @@ export function buildGoogleDataManagerEvent(input: PipelineConversionPayloadInpu
   return {
     eventTimestamp: input.occurredAt.toISOString(),
     transactionId: `crm-pipeline-${input.id}`,
-    eventSource: input.eventSource || "WEB",
+    destinationReferences: [REFERENCE],
+    eventSource: input.eventSource === "CALL" ? "PHONE" : input.eventSource || "WEB",
     ...(Object.keys(adIdentifiers).length ? { adIdentifiers } : {}),
     ...(userIdentifiers.length ? { userData: { userIdentifiers } } : {}),
     ...(value != null ? { conversionValue: value, currency: input.currency || "USD" } : {}),
@@ -68,6 +69,9 @@ export async function sendGooglePipelineEvent(params: {
   if (!field) throw new Error(`Unsupported Google pipeline stage: ${params.event.stage}`);
   const actionId = company[field];
   if (!actionId) throw new Error(`Google conversion action is not configured for ${params.event.stage}`);
+  if (actionId.startsWith("customers/") && !company.googleAdsPipelineConfiguredAt) {
+    throw new Error("Google conversion action is not configured yet. Validation pending.");
+  }
   if (actionId.startsWith("customers/") && company.googleAdsPipelineConfiguredAt &&
       params.event.occurredAt < company.googleAdsPipelineConfiguredAt) {
     throw new Error("Historical event predates Google Ads setup. Held for review.");

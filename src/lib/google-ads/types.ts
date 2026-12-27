@@ -33,6 +33,7 @@ export type GoogleAdsCustomer = {
   id: string;
   name: string;
   manager: boolean;
+  lookupError?: string;
   /**
    * Manager (MCC) customer ID to send as login-customer-id when querying this
    * client account. Null for manager rows and for clients accessed directly.

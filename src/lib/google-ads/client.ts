@@ -21,6 +21,7 @@ import type {
   GooglePipelineConversionActions,
 } from "@/lib/google-ads/types";
 import { GOOGLE_ADS_SCOPE } from "@/lib/google-ads/types";
+import { findPipelineAction, validatePipelineActions } from "./pipeline-destination";
 import { prisma } from "@/lib/prisma";
 
 /** v18 sunset Aug 2025 — use a supported major version (see Google Ads API sunset schedule). */
@@ -273,17 +274,18 @@ export async function listGoogleAdsCustomers(companyId: string): Promise<GoogleA
 
   const ids = [...new Set((data.resourceNames ?? []).map(normalizeCustomerId))];
 
-  type Resolved = CustomerDetail & { ok: boolean; viaManagerId: string | null };
+  type Resolved = CustomerDetail & { ok: boolean; viaManagerId: string | null; lookupError?: string };
   const resolved: Resolved[] = [];
 
   for (const customerId of ids) {
     try {
-      const detail = await fetchCustomerDetail(accessToken, customerId, null);
+      const detail = await fetchCustomerDetail(accessToken, customerId, customerId);
       resolved.push({ ...detail, ok: true, viaManagerId: null });
-    } catch {
+    } catch (error) {
       resolved.push({
         id: customerId,
         name: customerId,
+        lookupError: error instanceof GoogleAdsApiError ? error.message : "Account details unavailable",
         manager: false,
         ok: false,
         viaManagerId: null,
@@ -343,12 +345,11 @@ export async function listGoogleAdsCustomers(companyId: string): Promise<GoogleA
       }
     }
 
-    if (!row.ok && !viaManagerId) continue;
-
     customers.push({
       id: detail.id,
       name: detail.name,
       manager: Boolean(detail.manager),
+      lookupError: viaManagerId ? undefined : row.lookupError,
       suggestedLoginCustomerId: detail.manager ? null : viaManagerId,
     });
   }
@@ -397,7 +398,7 @@ export async function getGoogleAdsConnectionStatus(
     connectedAt: company.googleAdsConnectedAt?.toISOString() ?? null,
     configured: isGoogleAdsConfigured(),
     hasDeveloperToken: hasGoogleAdsDeveloperToken(),
-    pipelineReady: Object.values(pipelineActions).every(Boolean),
+    pipelineReady: Boolean(company.googleAdsPipelineConfiguredAt) && Object.values(pipelineActions).every(Boolean),
     pipelineConfiguredAt: company.googleAdsPipelineConfiguredAt?.toISOString() ?? null,
     pipelineActions,
     oauthEnv: {
@@ -533,7 +534,7 @@ export async function ensureGooglePipelineConversionActions(
     customer: { manager?: boolean; conversionTrackingSetting?: { googleAdsConversionCustomer?: string } };
   }>(accessToken, account.customerId,
     "SELECT customer.manager, customer.conversion_tracking_setting.google_ads_conversion_customer FROM customer LIMIT 1",
-    account.loginCustomerId);
+    account.loginCustomerId ?? account.customerId);
   const resource = tracking?.customer.conversionTrackingSetting?.googleAdsConversionCustomer;
   const owner = resource?.match(/^customers\/(\d+)$/)?.[1];
   if (tracking?.customer.manager || !owner) {
@@ -557,7 +558,7 @@ export async function ensureGooglePipelineConversionActions(
     );
     return Object.fromEntries(
       PIPELINE_CONVERSION_ACTIONS.map((definition) => {
-        const action = byName.get(definition.name);
+        const action = findPipelineAction(byName, definition.name);
         if (action && (action.status !== "ENABLED" || action.category !== definition.category)) {
           throw new GoogleAdsApiError(`Review disabled or mismatched action: ${definition.name}`, 409);
         }
@@ -600,11 +601,13 @@ export async function ensureGooglePipelineConversionActions(
     throw new GoogleAdsApiError("Google did not return all four pipeline conversion actions", 502);
   }
 
-  const { validatePipelineActions } = await import("@/lib/google-ads/pipeline-destination");
+  let pending: string | null = null;
   try {
     await validatePipelineActions(accessToken, owner, login, actions);
   } catch (error) {
-    throw new GoogleAdsApiError(error instanceof Error ? error.message : "Data Manager validation failed", 422);
+    const message = error instanceof Error ? error.message : "Data Manager validation failed";
+    if (!message.includes("destination_references NOT_FOUND")) throw new GoogleAdsApiError(message, 422);
+    pending = message;
   }
   const saved = await prisma.company.updateMany({
     where: { id: companyId, googleAdsCustomerId: account.customerId, googleAdsLoginCustomerId: account.loginCustomerId },
@@ -613,12 +616,52 @@ export async function ensureGooglePipelineConversionActions(
       googleAdsPipelineQualifiedActionId: actions.qualified,
       googleAdsPipelineConvertedActionId: actions.converted,
       googleAdsPipelineSoldActionId: actions.sold,
-      googleAdsPipelineConfiguredAt: new Date(),
+      googleAdsPipelineConfiguredAt: pending ? null : new Date(),
     },
   });
 
   if (!saved.count) throw new GoogleAdsApiError("Account changed during setup. Reload settings.", 409);
+  if (pending) throw new GoogleAdsApiError(`${pending} Actions saved. Radar will retry validation automatically for 24 hours after linking.`, 422);
   return actions;
+}
+
+// Data Manager can lag behind the Ads API for newly created actions. Revalidate
+// only the saved IDs. Never create actions or replay old events in this job.
+export async function retryPendingGoogleValidation() {
+  const companies = await prisma.company.findMany({
+    where: {
+      googleAdsPipelineConfiguredAt: null,
+      googleAdsPipelineLeadActionId: { startsWith: "customers/" },
+      googleAdsConnectedAt: { gte: new Date(Date.now() - 24 * 3600000) },
+    },
+    select: {
+      id: true, googleAdsCustomerId: true, googleAdsLoginCustomerId: true,
+      googleAdsConnectedAt: true, googleAdsPipelineLeadActionId: true,
+      googleAdsPipelineQualifiedActionId: true, googleAdsPipelineConvertedActionId: true,
+      googleAdsPipelineSoldActionId: true,
+    },
+    take: 10,
+  });
+  let validated = 0;
+  for (const company of companies) {
+    const { id, googleAdsConnectedAt: since, ...fields } = company;
+    const owner = fields.googleAdsPipelineLeadActionId?.split("/")[1];
+    if (!since || !owner || !fields.googleAdsCustomerId) continue;
+    try {
+      await validatePipelineActions(await getGoogleAdsAccessToken(id), owner, fields.googleAdsLoginCustomerId ?? owner, {
+        lead: fields.googleAdsPipelineLeadActionId, qualified: fields.googleAdsPipelineQualifiedActionId,
+        converted: fields.googleAdsPipelineConvertedActionId, sold: fields.googleAdsPipelineSoldActionId,
+      });
+      const result = await prisma.company.updateMany({
+        where: { id, ...fields, googleAdsConnectedAt: since, googleAdsPipelineConfiguredAt: null },
+        data: { googleAdsPipelineConfiguredAt: since },
+      });
+      validated += result.count;
+    } catch (error) {
+      console.warn("Google conversion validation pending", error instanceof Error ? error.message : "Validation failed");
+    }
+  }
+  return { checked: companies.length, validated };
 }
 
 function mapCampaignRows(

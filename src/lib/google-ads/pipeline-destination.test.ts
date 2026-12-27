@@ -1,6 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { managerError, pipelineDestination, validatePipelineActions } from "./pipeline-destination";
+import { findPipelineAction, managerError, pipelineDestination, validatePipelineActions } from "./pipeline-destination";
+
+test("reuses existing offline imports and ignores unrelated call tracking actions", () => {
+  const actions = new Map([["Offline - Qualified Lead", 1], ["CTM - Booked", 2]]);
+  assert.equal(findPipelineAction(actions, "CRM Pipeline - Qualified Lead"), 1);
+  assert.equal(findPipelineAction(actions, "CRM Pipeline - Sold"), undefined);
+  actions.set("CRM Pipeline - Qualified Lead", 3);
+  assert.equal(findPipelineAction(actions, "CRM Pipeline - Qualified Lead"), 3);
+});
 
 test("shows Google field errors and omits customer values from live delivery errors", () => {
   const error = {message:"There was a problem with the request.", details:[
@@ -25,6 +33,7 @@ test("setup checks all four destinations with validation only and rejects partia
   t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
     const body = JSON.parse(String(options.body));
     assert.equal(body.validateOnly, true);
+    assert.deepEqual(body.events[0].destinationReferences, [body.destinations[0].reference]);
     requests.push(body.destinations[0].productDestinationId);
     return Response.json({});
   });
