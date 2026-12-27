@@ -7,7 +7,7 @@ import {
   unauthorizedResponse,
 } from "@/lib/api-auth";
 import { canManageCustomers } from "@/lib/customers/permissions";
-import { requeueCompanyPipelineDeliveries } from "@/lib/marketing/pipeline-conversion-delivery";
+import { heldGoogleDeliveries, requeueCompanyPipelineDeliveries } from "@/lib/marketing/pipeline-conversion-delivery";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
@@ -15,15 +15,17 @@ export async function GET() {
     const user = await requireSessionUser();
     if (!canManageCustomers(user.role)) return forbiddenResponse();
 
-    const [counts, recentFailures] = await Promise.all([
+    const held = await heldGoogleDeliveries(user.companyId);
+    const [counts, recentFailures, heldGoogle, lastGoogle] = await Promise.all([
       prisma.pipelineConversionDelivery.groupBy({
         by: ["platform", "status"],
-        where: { event: { companyId: user.companyId } },
+        where: { event: { companyId: user.companyId }, NOT: held },
         _count: { _all: true },
       }),
       prisma.pipelineConversionDelivery.findMany({
         where: {
           event: { companyId: user.companyId },
+          NOT: held,
           status: "FAILED",
         },
         select: {
@@ -37,9 +39,16 @@ export async function GET() {
         orderBy: { updatedAt: "desc" },
         take: 10,
       }),
+      held ? prisma.pipelineConversionDelivery.count({ where: held }) : 0,
+      prisma.pipelineConversionDelivery.findFirst({
+        where: { event: { companyId: user.companyId }, platform: "GOOGLE", status: "SENT",
+          providerRequestId: { not: null }, sentAt: { not: null } },
+        orderBy: { sentAt: "desc" },
+        select: { sentAt: true, providerRequestId: true, event: { select: { stage: true } } },
+      }),
     ]);
 
-    return NextResponse.json({ counts, recentFailures });
+    return NextResponse.json({ counts, recentFailures, heldGoogle, lastGoogle });
   } catch {
     return unauthorizedResponse();
   }

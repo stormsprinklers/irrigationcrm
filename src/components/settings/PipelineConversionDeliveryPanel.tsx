@@ -9,6 +9,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 type Platform = "GOOGLE" | "META" | "ZAPIER";
 type StatusResponse = {
+  heldGoogle: number;
+  lastGoogle: { sentAt: string; providerRequestId: string; event: { stage: string } } | null;
   counts: Array<{ platform: Platform; status: "PENDING" | "PROCESSING" | "SENT" | "FAILED"; _count: { _all: number } }>;
   recentFailures: Array<{
     id: string;
@@ -89,6 +91,16 @@ export function PipelineConversionDeliveryPanel({ platform }: { platform: Platfo
           <Badge variant="secondary">Pending {counts.pending}</Badge>
           <Badge variant={counts.failed ? "destructive" : "outline"}>Failed {counts.failed}</Badge>
         </div>
+        {platform === "GOOGLE" && data && (
+          <div className="space-y-1 text-sm text-muted-foreground">
+            {data.lastGoogle ? (
+              <p className="break-words">Last Google receipt · {data.lastGoogle.event.stage} · {new Date(data.lastGoogle.sentAt).toLocaleString()} · {data.lastGoogle.providerRequestId}</p>
+            ) : <p>No live Google receipt yet. Validation checks do not count as conversions.</p>}
+            {data.heldGoogle > 0 && (
+              <p>{data.heldGoogle.toLocaleString()} historical deliveries held for review. These predate setup and are excluded from retries.</p>
+            )}
+          </div>
+        )}
         {failures.length ? (
           <div className="space-y-2">
             {failures.slice(0, 5).map((failure) => (

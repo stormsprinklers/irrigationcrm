@@ -84,6 +84,29 @@ async function deliver(
   });
 }
 
+// Keep the failed attempts for audit. A newly linked destination must never
+// receive a previous account's backlog, including through the manual retry.
+export function heldGoogleFilter(
+  links: { id: string; googleAdsPipelineConfiguredAt: Date | null }[]
+): Prisma.PipelineConversionDeliveryWhereInput | undefined {
+  const periods = links.flatMap(link => link.googleAdsPipelineConfiguredAt
+    ? [{ companyId: link.id, occurredAt: { lt: link.googleAdsPipelineConfiguredAt } }]
+    : []);
+  if (!periods.length) return undefined;
+  return { platform: "GOOGLE", status: { not: "SENT" }, event: { OR: periods } };
+}
+
+export async function heldGoogleDeliveries(companyId?: string) {
+  return heldGoogleFilter(await prisma.company.findMany({
+    where: {
+      id: companyId,
+      googleAdsPipelineConfiguredAt: { not: null },
+      googleAdsPipelineLeadActionId: { startsWith: "customers/" },
+    },
+    select: { id: true, googleAdsPipelineConfiguredAt: true },
+  }));
+}
+
 export async function requeueCompanyPipelineDeliveries(
   companyId: string,
   platform?: PipelineConversionPlatform
@@ -91,6 +114,7 @@ export async function requeueCompanyPipelineDeliveries(
   const result = await prisma.pipelineConversionDelivery.updateMany({
     where: {
       event: { companyId },
+      NOT: await heldGoogleDeliveries(companyId),
       ...(platform ? { platform } : {}),
       status: { not: PipelineConversionDeliveryStatus.SENT },
     },
@@ -108,6 +132,7 @@ export async function processPipelineConversionDeliveries(limit = 50) {
   const now = new Date();
   const candidates = await prisma.pipelineConversionDelivery.findMany({
     where: {
+      NOT: await heldGoogleDeliveries(),
       OR: [
         {
           status: { in: [PipelineConversionDeliveryStatus.PENDING, PipelineConversionDeliveryStatus.FAILED] },
