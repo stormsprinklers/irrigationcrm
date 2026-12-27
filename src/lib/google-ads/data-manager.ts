@@ -2,7 +2,7 @@ import type { PipelineConversionPayloadInput } from "@/lib/meta/conversions-api"
 import { getGoogleAdsAccessToken } from "@/lib/google-ads/client";
 import { prisma } from "@/lib/prisma";
 
-const DATA_MANAGER_INGEST_URL = "https://datamanager.googleapis.com/v1/events:ingest";
+import { INGEST_URL, pipelineDestination } from "./pipeline-destination";
 
 const ACTION_FIELD = {
   LEAD: "googleAdsPipelineLeadActionId",
@@ -56,6 +56,7 @@ export async function sendGooglePipelineEvent(params: {
     select: {
       googleAdsCustomerId: true,
       googleAdsLoginCustomerId: true,
+      googleAdsPipelineConfiguredAt: true,
       googleAdsPipelineLeadActionId: true,
       googleAdsPipelineQualifiedActionId: true,
       googleAdsPipelineConvertedActionId: true,
@@ -67,27 +68,22 @@ export async function sendGooglePipelineEvent(params: {
   if (!field) throw new Error(`Unsupported Google pipeline stage: ${params.event.stage}`);
   const actionId = company[field];
   if (!actionId) throw new Error(`Google conversion action is not configured for ${params.event.stage}`);
+  if (actionId.startsWith("customers/") && company.googleAdsPipelineConfiguredAt &&
+      params.event.occurredAt < company.googleAdsPipelineConfiguredAt) {
+    throw new Error("Historical event predates Google Ads setup. Held for review.");
+  }
 
   const accessToken = await getGoogleAdsAccessToken(params.companyId);
   const accountId = company.googleAdsCustomerId.replace(/\D/g, "");
-  const loginAccountId = (company.googleAdsLoginCustomerId || company.googleAdsCustomerId).replace(
-    /\D/g,
-    ""
-  );
-  const response = await fetch(DATA_MANAGER_INGEST_URL, {
+  const login = company.googleAdsLoginCustomerId?.replace(/\D/g, "") ?? null;
+  const response = await fetch(INGEST_URL, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      destinations: [
-        {
-          operatingAccount: { accountType: "GOOGLE_ADS", accountId },
-          loginAccount: { accountType: "GOOGLE_ADS", accountId: loginAccountId },
-          productDestinationId: actionId,
-        },
-      ],
+      destinations: [pipelineDestination(actionId, accountId, login)],
       events: [buildGoogleDataManagerEvent(params.event)],
       encoding: "HEX",
       // Do not infer consent. Add adUserData/adPersonalization only after a

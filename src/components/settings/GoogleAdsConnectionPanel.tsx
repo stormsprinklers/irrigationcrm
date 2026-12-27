@@ -325,11 +325,11 @@ export function GoogleAdsConnectionPanel() {
                 Data Manager sends Lead, Qualified, Converted, and Sold as separate actions.
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Reconnect once after this feature is deployed to grant the Google Data Manager scope.
+                Setup validates new conversions with Data Manager. Older events are held for review.
               </p>
             </div>
             <Badge variant={status.pipelineReady ? "success" : "outline"}>
-              {status.pipelineReady ? "Ready" : "Setup needed"}
+              {status.pipelineReady ? (status.pipelineActions.lead?.startsWith("customers/") ? "Validated" : "Ready") : "Setup needed"}
             </Badge>
           </div>
           {status.pipelineReady ? (

@@ -153,7 +153,7 @@ async function googleAdsFetch<T>(
   const bodyText = await res.text();
 
   let data: T & {
-    error?: { message?: string; status?: string; code?: number };
+    error?: { message?: string; status?: string; code?: number; details?: { errors?: { message?: string }[] }[] };
   };
 
   try {
@@ -169,7 +169,8 @@ async function googleAdsFetch<T>(
   }
 
   if (!res.ok) {
-    const message = data.error?.message ?? `Google Ads API error (${res.status})`;
+    const message = data.error?.details?.flatMap(d => d.errors ?? [])[0]?.message ??
+      data.error?.message ?? `Google Ads API error (${res.status})`;
     throw new GoogleAdsApiError(message, res.status);
   }
 
@@ -291,7 +292,24 @@ export async function listGoogleAdsCustomers(companyId: string): Promise<GoogleA
   }
 
   const managers = resolved.filter((row) => row.ok && row.manager);
-  const soleManagerId = managers.length === 1 ? managers[0].id : null;
+  // listAccessibleCustomers includes direct grants only. Discover the clients
+  // under each accessible manager, including manager-only Google logins.
+  for (const manager of managers) {
+    const clients = await googleAdsSearchAll<{
+      customerClient: { id: string; descriptiveName?: string };
+    }>(accessToken, manager.id,
+      "SELECT customer_client.id, customer_client.descriptive_name FROM customer_client WHERE customer_client.manager = FALSE AND customer_client.status = 'ENABLED'",
+      manager.id);
+    for (const { customerClient: client } of clients) {
+      const id = String(client.id);
+      const known = resolved.find(row => row.id === id);
+      if (known) {
+        known.viaManagerId ??= manager.id;
+      } else {
+        resolved.push({ id, name: client.descriptiveName || id, manager: false, ok: true, viaManagerId: manager.id });
+      }
+    }
+  }
 
   const customers: GoogleAdsCustomer[] = [];
 
@@ -309,7 +327,7 @@ export async function listGoogleAdsCustomers(companyId: string): Promise<GoogleA
     let detail: CustomerDetail = row;
     let viaManagerId: string | null = row.viaManagerId;
 
-    if (!row.ok || managers.length > 0) {
+    if (!row.ok && !viaManagerId) {
       for (const manager of managers) {
         if (manager.id === row.id) continue;
         try {
@@ -325,11 +343,7 @@ export async function listGoogleAdsCustomers(companyId: string): Promise<GoogleA
       }
     }
 
-    // With a single MCC over the client (common setup), always prefer routing
-    // through the manager so login-customer-id is set correctly.
-    if (!viaManagerId && soleManagerId && soleManagerId !== detail.id && !detail.manager) {
-      viaManagerId = soleManagerId;
-    }
+    if (!row.ok && !viaManagerId) continue;
 
     customers.push({
       id: detail.id,
@@ -416,11 +430,6 @@ export async function saveGoogleAdsCustomer(
       }
       if (selected?.suggestedLoginCustomerId) {
         resolvedLoginId = selected.suggestedLoginCustomerId;
-      } else {
-        const managers = accessible.filter((row) => row.manager);
-        if (managers.length === 1 && managers[0].id !== normalizedCustomerId) {
-          resolvedLoginId = managers[0].id;
-        }
       }
     } catch (error) {
       if (error instanceof GoogleAdsApiError) throw error;
@@ -480,10 +489,7 @@ export async function getSelectedGoogleAdsAccount(companyId: string) {
       const selected = accessible.find(
         (row) => row.id === normalizeCustomerId(company.googleAdsCustomerId!)
       );
-      const resolved =
-        selected?.suggestedLoginCustomerId ??
-        accessible.find((row) => row.manager && row.id !== company.googleAdsCustomerId)?.id ??
-        null;
+      const resolved = selected?.suggestedLoginCustomerId;
       if (resolved) {
         loginCustomerId = normalizeCustomerId(resolved);
         await prisma.company.update({
@@ -523,27 +529,42 @@ export async function ensureGooglePipelineConversionActions(
   const account = await getSelectedGoogleAdsAccount(companyId);
   const accessToken = await getGoogleAdsAccessToken(companyId);
 
+  const [tracking] = await googleAdsSearchAll<{
+    customer: { manager?: boolean; conversionTrackingSetting?: { googleAdsConversionCustomer?: string } };
+  }>(accessToken, account.customerId,
+    "SELECT customer.manager, customer.conversion_tracking_setting.google_ads_conversion_customer FROM customer LIMIT 1",
+    account.loginCustomerId);
+  const resource = tracking?.customer.conversionTrackingSetting?.googleAdsConversionCustomer;
+  const owner = resource?.match(/^customers\/(\d+)$/)?.[1];
+  if (tracking?.customer.manager || !owner) {
+    throw new GoogleAdsApiError("Select a client with a Google Ads conversion tracking account.", 400);
+  }
+  const login = account.loginCustomerId ?? owner;
   const load = async () => {
     const rows = await googleAdsSearchAll<{
-      conversionAction?: { id?: string; name?: string; resourceName?: string };
+      conversionAction?: { id?: string; name?: string; resourceName?: string; status?: string; category?: string };
     }>(
       accessToken,
-      account.customerId,
-      `SELECT conversion_action.id, conversion_action.name, conversion_action.resource_name
+      owner,
+      `SELECT conversion_action.id, conversion_action.name, conversion_action.resource_name, conversion_action.status, conversion_action.category
        FROM conversion_action
        WHERE conversion_action.type = 'UPLOAD_CLICKS'
          AND conversion_action.status != 'REMOVED'`,
-      account.loginCustomerId
+      login
     );
     const byName = new Map(
       rows.map((row) => [row.conversionAction?.name ?? "", row.conversionAction])
     );
     return Object.fromEntries(
-      PIPELINE_CONVERSION_ACTIONS.map((definition) => [
-        definition.key,
-        String(byName.get(definition.name)?.id ?? "").trim() ||
-          conversionActionId(byName.get(definition.name)?.resourceName),
-      ])
+      PIPELINE_CONVERSION_ACTIONS.map((definition) => {
+        const action = byName.get(definition.name);
+        if (action && (action.status !== "ENABLED" || action.category !== definition.category)) {
+          throw new GoogleAdsApiError(`Review disabled or mismatched action: ${definition.name}`, 409);
+        }
+        const id = conversionActionId(action?.resourceName) || action?.id;
+        // Persist the fully qualified ID. A login MCC is not necessarily the owner.
+        return [definition.key, id ? `customers/${owner}/conversionActions/${id}` : null];
+      })
     ) as GooglePipelineConversionActions;
   };
 
@@ -552,7 +573,7 @@ export async function ensureGooglePipelineConversionActions(
   if (missing.length) {
     await googleAdsFetch(
       accessToken,
-      `/customers/${account.customerId}/conversionActions:mutate`,
+      `/customers/${owner}/conversionActions:mutate`,
       {
         method: "POST",
         body: JSON.stringify({
@@ -563,12 +584,14 @@ export async function ensureGooglePipelineConversionActions(
               category: definition.category,
               status: "ENABLED",
               countingType: "ONE_PER_CLICK",
+              primaryForGoal: false,
+              valueSettings: { defaultValue: 0, alwaysUseDefaultValue: false },
             },
           })),
           partialFailure: false,
         }),
       },
-      account.loginCustomerId
+      login
     );
     actions = await load();
   }
@@ -577,8 +600,14 @@ export async function ensureGooglePipelineConversionActions(
     throw new GoogleAdsApiError("Google did not return all four pipeline conversion actions", 502);
   }
 
-  await prisma.company.update({
-    where: { id: companyId },
+  const { validatePipelineActions } = await import("@/lib/google-ads/pipeline-destination");
+  try {
+    await validatePipelineActions(accessToken, owner, login, actions);
+  } catch (error) {
+    throw new GoogleAdsApiError(error instanceof Error ? error.message : "Data Manager validation failed", 422);
+  }
+  const saved = await prisma.company.updateMany({
+    where: { id: companyId, googleAdsCustomerId: account.customerId, googleAdsLoginCustomerId: account.loginCustomerId },
     data: {
       googleAdsPipelineLeadActionId: actions.lead,
       googleAdsPipelineQualifiedActionId: actions.qualified,
@@ -588,10 +617,7 @@ export async function ensureGooglePipelineConversionActions(
     },
   });
 
-  const { requeueCompanyPipelineDeliveries } = await import(
-    "@/lib/marketing/pipeline-conversion-delivery"
-  );
-  await requeueCompanyPipelineDeliveries(companyId, "GOOGLE");
+  if (!saved.count) throw new GoogleAdsApiError("Account changed during setup. Reload settings.", 409);
   return actions;
 }
 

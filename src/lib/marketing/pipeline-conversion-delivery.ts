@@ -23,7 +23,7 @@ function message(error: unknown) {
 
 function isConfigurationError(error: unknown) {
   const value = message(error).toLowerCase();
-  return /not linked|not configured|access token|dataset/.test(value);
+  return /not linked|not configured|access token|dataset|held for review/.test(value);
 }
 
 async function deliver(
