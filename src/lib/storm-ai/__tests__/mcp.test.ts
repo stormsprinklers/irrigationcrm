@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mcpConfig, mcpIdentity } from "../mcp";
+import { mcpConfig, mcpIdentity, radarGrant } from "../mcp";
+import { GET as discovery } from "@/app/.well-known/oauth-protected-resource/route";
+
+test("offline access only requests renewal and never changes Radar permissions", () => {
+  assert.equal(radarGrant("openid email offline_access"), null);
+  assert.equal(radarGrant("radar.propose offline_access"), null);
+  assert.deepEqual(radarGrant("offline_access radar.read"), { propose: false });
+  assert.deepEqual(radarGrant("radar.read"), { propose: false });
+  assert.deepEqual(radarGrant("radar.read radar.propose offline_access"), { propose: true });
+  assert.deepEqual(radarGrant("radar.read radar.propose"), { propose: true });
+});
 
 test("MCP fails closed until configured and rejects cookies and invalid bearer tokens",async()=>{
   const old={...process.env};
@@ -18,6 +28,9 @@ test("MCP fails closed until configured and rejects cookies and invalid bearer t
     const config=mcpConfig();
     assert.ok(config);
     assert.equal(config.resource,"https://radar.invalid/api/public/storm-mcp");
+    const metadata = await (await discovery()).json();
+    assert.equal(metadata.resource, config.resource);
+    assert.deepEqual(metadata.scopes_supported, ["radar.read", "radar.propose", "offline_access"]);
     for (const headers of [{cookie:"session=test"},{authorization:"Bearer invalid"}]) {
       assert.equal(await mcpIdentity(new Request(config.resource,{headers}),config),null);
     }

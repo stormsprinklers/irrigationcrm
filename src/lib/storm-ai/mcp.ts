@@ -2,7 +2,15 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { prisma } from "@/lib/prisma";
 
-export const scopes = ["radar.read","radar.propose"];
+const readScope = "radar.read";
+const proposeScope = "radar.propose";
+// Auth0 handles renewal. offline_access never confers Radar privileges.
+export const scopes = [readScope, proposeScope, "offline_access"] as const;
+
+export function radarGrant(scope: string) {
+  const granted = scope.split(" ");
+  return granted.includes(readScope) ? { propose: granted.includes(proposeScope) } : null;
+}
 export function mcpConfig() {
   const {STORM_MCP_ISSUER:issuer,STORM_MCP_JWKS:jwks,STORM_MCP_SUBJECT:subject,
     STORM_MCP_USER_ID:userId,STORM_MCP_COMPANY_ID:companyId,STORM_MCP_CLIENT_ID:clientId} = process.env;
@@ -28,10 +36,10 @@ export async function mcpIdentity(req:Request, config:NonNullable<ReturnType<typ
   const {payload} = verified;
   if ((payload.azp!=null && payload.azp!==config.clientId) ||
     (payload.client_id ?? payload.azp)!==config.clientId || typeof payload.scope!=="string") return null;
-  const granted = payload.scope.split(" ");
-  if (!granted.includes(scopes[0])) return null;
+  const grant = radarGrant(payload.scope);
+  if (!grant) return null;
   const user = await prisma.user.findFirst({where:{id:config.userId,companyId:config.companyId,
     status:"ACTIVE",role:"ADMIN",systemKind:null,company:{showStormAiFab:true}},
     select:{id:true,role:true,companyId:true,email:true,name:true}});
-  return user && {user,propose:granted.includes(scopes[1])};
+  return user && {user,propose:grant.propose};
 }

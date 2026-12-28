@@ -23,6 +23,12 @@ Use **Storm AI → Reviews & memory** in the Radar browser or the returned revie
 3. In Radar production environment settings configure the values below with the enabled flag off until verified. Use the client secret only in ChatGPT's OAuth configuration if required. Never paste it into chat.
 4. Once the endpoint is enabled use ChatGPT workspace Settings → Apps → Create and select OAuth with the dedicated client. Scan tools privately and test before sharing. Reports include employee and customer information.
 
+### Automatic renewal
+
+On the Radar MCP API in Auth0, enable Allow Offline Access. On the dedicated ChatGPT application, enable the Refresh Token grant and rotating refresh tokens with finite idle and maximum lifetimes. Retain MFA, PKCE, the one-hour access token limit and the existing client and owner restrictions. Do not add offline_access as a custom API permission.
+
+Radar advertises `offline_access` in both discovery and its authentication challenge. Only Auth0 and ChatGPT handle the refresh token. An existing connection may need fresh OAuth consent. Verify a read succeeds without interaction after the original access token expires. If renewal fails, check Auth0's exchange logs before changing the integration. Refreshing the tool list alone does not renew consent.
+
 ## Optional ChatGPT connection
 
 The stateless HTTPS MCP endpoint is disabled by default. It uses a dedicated external OAuth authorization server. It accepts one mapped active Radar administrator only. Never give ChatGPT a Radar password, session cookie, mobile token or database credential.
