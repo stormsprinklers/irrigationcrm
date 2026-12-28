@@ -26,13 +26,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
   });
-  if (new URL(request.url).searchParams.has("thumbnail")) {
+  const thumbnailSize = new URL(request.url).searchParams.get("thumbnail");
+  if (thumbnailSize !== null) {
+    const size = thumbnailSize === "small" ? 220 : 420;
     try {
       const bytes = await new Response(blob.stream).arrayBuffer();
       const thumbnail = await sharp(bytes, { limitInputPixels: 65_000_000 })
-        .rotate().resize(420, 420, { fit: "cover", withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
+        .rotate().resize(size, size, { fit: "cover", withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
       headers.set("Content-Type", "image/webp");
-      headers.set("Cache-Control", "private, max-age=300");
+      headers.set("Cache-Control", thumbnailSize === "small" ? "private, max-age=3600" : "private, max-age=300");
       headers.set("Vary", "Cookie, Authorization");
       return new Response(new Uint8Array(thumbnail), { headers });
     } catch {

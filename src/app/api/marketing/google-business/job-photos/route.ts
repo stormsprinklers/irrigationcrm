@@ -1,24 +1,27 @@
 import { NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
-import { blobProxyUrl } from "@/lib/blob/urls";
+import { galleryVisitScope } from "@/lib/gallery/access";
 import type { GbpJobPhotoDto } from "@/lib/google-business/engagement-types";
 import { fetchRecentSocialPhotos } from "@/lib/meta/social-photos";
 import { prisma } from "@/lib/prisma";
 
 const DAYS = 14;
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const user = await requireSessionUser();
     const since = new Date();
     since.setDate(since.getDate() - DAYS);
 
-    const [attachments, socialPhotos] = await Promise.all([
-      prisma.visitAttachment.findMany({
+    if (new URL(request.url).searchParams.get("source") === "social") {
+      const photos = await fetchRecentSocialPhotos(user.companyId, DAYS);
+      return NextResponse.json({ photos, days: DAYS });
+    }
+    const attachments = await prisma.visitAttachment.findMany({
         where: {
           mimeType: { startsWith: "image/" },
           createdAt: { gte: since },
-          visit: { companyId: user.companyId },
+          visit: await galleryVisitScope(user),
         },
         orderBy: { createdAt: "desc" },
         take: 120,
@@ -26,7 +29,6 @@ export async function GET() {
           id: true,
           fileName: true,
           mimeType: true,
-          blobUrl: true,
           createdAt: true,
           visit: {
             select: {
@@ -36,16 +38,14 @@ export async function GET() {
             },
           },
         },
-      }),
-      fetchRecentSocialPhotos(user.companyId, DAYS).catch(() => [] as GbpJobPhotoDto[]),
-    ]);
+    });
 
     const visitPhotos: GbpJobPhotoDto[] = attachments.map((row) => ({
       id: row.id,
       source: "visit",
       fileName: row.fileName,
       mimeType: row.mimeType,
-      previewUrl: blobProxyUrl(row.blobUrl) ?? row.blobUrl,
+      previewUrl: `/api/gallery/${encodeURIComponent(row.id)}?thumbnail=small`,
       visitId: row.visit.id,
       visitTitle: row.visit.title,
       visitStartAt: row.visit.startAt.toISOString(),
@@ -53,11 +53,7 @@ export async function GET() {
       permalink: null,
     }));
 
-    const photos = [...visitPhotos, ...socialPhotos].sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-
-    return NextResponse.json({ photos, days: DAYS });
+    return NextResponse.json({ photos: visitPhotos, days: DAYS });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") {
       return unauthorizedResponse();

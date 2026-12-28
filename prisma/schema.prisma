@@ -902,6 +902,7 @@ model Company {
   fieldDeviceLocations          FieldDeviceLocation[]
   webPushSubscriptions          WebPushSubscription[]
   metaWebhookEvents             MetaWebhookEvent[]
+  scheduledGooglePosts          ScheduledGooglePost[]
   socialPosts                   SocialPost[]
   socialPostSubmissions         SocialPostSubmission[]
   integrationAuditLogs          IntegrationAuditLog[]
@@ -4776,6 +4777,26 @@ model MetaWebhookEvent {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId, createdAt])
+}
+
+model ScheduledGooglePost {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  accountId   String
+  locationId  String
+  authorId    String
+  summary     String
+  photoId     String?
+  scheduledAt DateTime
+  status      String   @default("SCHEDULED")
+  error       String?
+  googleName  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([status, scheduledAt])
+  @@index([companyId, status])
 }
 
 model SocialPost {

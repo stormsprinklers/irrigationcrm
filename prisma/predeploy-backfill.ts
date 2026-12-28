@@ -1232,6 +1232,15 @@ async function ensureCompetitorAnalysisSchema() {
 }
 
 async function main() {
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "ScheduledGooglePost" (
+    "id" TEXT PRIMARY KEY, "companyId" TEXT NOT NULL REFERENCES "Company"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "accountId" TEXT NOT NULL, "locationId" TEXT NOT NULL, "authorId" TEXT NOT NULL,
+    "summary" TEXT NOT NULL, "photoId" TEXT, "scheduledAt" TIMESTAMP(3) NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'SCHEDULED', "error" TEXT, "googleName" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" TIMESTAMP(3) NOT NULL
+  )`);
+  await prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "ScheduledGooglePost_status_scheduledAt_idx" ON "ScheduledGooglePost"("status","scheduledAt")');
+  await prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS "ScheduledGooglePost_companyId_status_idx" ON "ScheduledGooglePost"("companyId","status")');
   // This must stay first: generated Prisma model queries include affiliate
   // fields even when the feature itself is not being used.
   await ensureAffiliateSchema();

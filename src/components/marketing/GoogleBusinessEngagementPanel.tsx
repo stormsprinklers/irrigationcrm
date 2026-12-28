@@ -2,13 +2,14 @@
 
 import { format } from "date-fns";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ImageIcon,
   Loader2,
   Megaphone,
   Sparkles,
 } from "lucide-react";
+import { useGoogleSchedule, GoogleQueue } from "./GooglePostQueue";
 import { getPostCadence } from "@/lib/google-business/post-cadence";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -28,18 +29,28 @@ export function GoogleBusinessEngagementPanel() {
   const [jobPhotos, setJobPhotos] = useState<GbpJobPhotoDto[]>([]);
   const [loadingPhotos, setLoadingPhotos] = useState(false);
 
+  const [socialPhotos, setSocialPhotos] = useState<GbpJobPhotoDto[]>([]);
+  const [loadingSocial, setLoadingSocial] = useState(false);
+  const requestId = useRef(0);
   const loadJobPhotos = useCallback(async () => {
+    const id = ++requestId.current;
+    setLoadingSocial(true);
+    void fetch("/api/marketing/google-business/job-photos?source=social")
+      .then(async (res) => res.ok ? (await res.json()).photos : [])
+      .then((photos) => { if (id === requestId.current) setSocialPhotos(photos ?? []); })
+      .catch(() => { if (id === requestId.current) setSocialPhotos([]); })
+      .finally(() => { if (id === requestId.current) setLoadingSocial(false); });
     setLoadingPhotos(true);
     try {
       const res = await fetch("/api/marketing/google-business/job-photos");
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Failed to load visit photos");
-      setJobPhotos(data.photos ?? []);
+      if (id === requestId.current) setJobPhotos(data.photos ?? []);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load visit photos");
       setJobPhotos([]);
     } finally {
-      setLoadingPhotos(false);
+      if (id === requestId.current) setLoadingPhotos(false);
     }
   }, []);
 
@@ -70,10 +81,10 @@ export function GoogleBusinessEngagementPanel() {
       </CardHeader>
       <CardContent>
         {tab === "posts" ? (
-          <PostsTab jobPhotos={jobPhotos} loadingPhotos={loadingPhotos} onReloadPhotos={loadJobPhotos} />
+          <PostsTab jobPhotos={[...jobPhotos, ...socialPhotos]} loadingPhotos={loadingPhotos} loadingSocial={loadingSocial} onReloadPhotos={loadJobPhotos} />
         ) : null}
         {tab === "photos" ? (
-          <PhotosTab jobPhotos={jobPhotos} loadingPhotos={loadingPhotos} onReloadPhotos={loadJobPhotos} />
+          <PhotosTab jobPhotos={[...jobPhotos, ...socialPhotos]} loadingPhotos={loadingPhotos} loadingSocial={loadingSocial} onReloadPhotos={loadJobPhotos} />
         ) : null}
       </CardContent>
     </Card>
@@ -102,10 +113,12 @@ function TabButton({
 function PostsTab({
   jobPhotos,
   loadingPhotos,
+  loadingSocial,
   onReloadPhotos,
 }: {
   jobPhotos: GbpJobPhotoDto[];
   loadingPhotos: boolean;
+  loadingSocial: boolean;
   onReloadPhotos: () => Promise<void>;
 }) {
   const [posts, setPosts] = useState<GbpLocalPostDto[]>([]);
@@ -161,6 +174,10 @@ function PostsTab({
     }
   }
 
+  const schedule = useGoogleSchedule(loadPosts);
+  const [later, setLater] = useState(false);
+  const [time, setTime] = useState("");
+
   async function publishPost() {
     if (!postText.trim()) {
       toast.error("Write post text first");
@@ -173,24 +190,30 @@ function PostsTab({
         ? `media:${libraryPhoto.id}`
         : selectedPhotoId;
       const previewUrl = libraryPhoto?.publicUrl ?? selectedPhoto?.previewUrl;
-      const res = await fetch("/api/marketing/google-business/local-posts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          summary: postText.trim(),
-          attachmentId: photoId,
-          photoId,
-          previewUrl,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Failed to publish post");
-      toast.success("Post published to Google");
+      if (later) {
+        await schedule.change("POST", { summary: postText.trim(), photoId, time });
+        toast.success("Google post scheduled");
+        setTime("");
+      } else {
+        const res = await fetch("/api/marketing/google-business/local-posts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            summary: postText.trim(),
+            attachmentId: photoId,
+            photoId,
+            previewUrl,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Failed to publish post");
+        toast.success("Post published to Google");
+      }
       setBrief("");
       setPostText("");
       setSelectedPhotoId(null);
       setLibraryPhoto(null);
-      await loadPosts();
+      if (!later) await loadPosts();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to publish post");
     } finally {
@@ -237,19 +260,33 @@ function PostsTab({
             placeholder="AI draft or your own copy…"
           />
           </div>
-          <Button type="button" disabled={posting} onClick={() => void publishPost()}>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={later} disabled={posting}
+              onChange={(e) => setLater(e.target.checked)} />
+            Schedule for later
+          </label>
+          {later && <div className="space-y-1">
+            <label className="block text-sm" htmlFor="google-post-time">
+              Publish date and time {schedule.zone && " · " + schedule.zone}
+            </label>
+            <input id="google-post-time" type="datetime-local" value={time}
+              onChange={(e) => setTime(e.target.value)} className="rounded-md border bg-transparent p-2 text-sm" />
+            <p className="text-xs text-muted-foreground">Radar checks every minute. Keep the original photo available until publication.</p>
+          </div>}
+          <Button type="button" disabled={posting || (later && (!time || !schedule.zone))} onClick={() => void publishPost()}>
             {posting ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
-            Publish post
+            {later ? "Schedule post" : "Publish post"}
           </Button>
         </div>
         <div className="space-y-3">
           <JobPhotoPicker
           photos={jobPhotos}
           loading={loadingPhotos}
+          loadingSocial={loadingSocial}
           selectedId={libraryPhoto ? null : selectedPhotoId}
           onSelect={(id) => {
             setLibraryPhoto(null);
-            setSelectedPhotoId(id);
+            setSelectedPhotoId((prev) => prev === id ? null : id);
           }}
           onReload={onReloadPhotos}
           label="Optional photo from recent visits or social (last 14 days)"
@@ -276,6 +313,7 @@ function PostsTab({
         </div>
       </div>
 
+      <GoogleQueue schedule={schedule} />
       <MediaLibraryPicker
         open={mediaOpen}
         onOpenChange={setMediaOpen}
@@ -334,10 +372,12 @@ function PostsTab({
 function PhotosTab({
   jobPhotos,
   loadingPhotos,
+  loadingSocial,
   onReloadPhotos,
 }: {
   jobPhotos: GbpJobPhotoDto[];
   loadingPhotos: boolean;
+  loadingSocial: boolean;
   onReloadPhotos: () => Promise<void>;
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -409,6 +449,7 @@ function PhotosTab({
         <JobPhotoPicker
           photos={jobPhotos}
           loading={loadingPhotos}
+          loadingSocial={loadingSocial}
           selectedId={null}
           selectedIds={selectedIds}
           multi
@@ -438,7 +479,7 @@ function PhotosTab({
               .map((item) => (
                 <div key={item.name} className="space-y-1">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={item.googleUrl!} alt="" className="aspect-square w-full rounded-lg object-cover border" />
+                  <img loading="lazy" decoding="async" src={item.googleUrl!} alt="" className="aspect-square w-full rounded-lg object-cover border" />
                   {item.category ? (
                     <p className="text-xs text-muted-foreground">{item.category.replace(/_/g, " ")}</p>
                   ) : null}
@@ -460,6 +501,7 @@ function sourceLabel(source: GbpJobPhotoDto["source"]) {
 function JobPhotoPicker({
   photos,
   loading,
+  loadingSocial,
   selectedId,
   selectedIds,
   multi = false,
@@ -469,6 +511,7 @@ function JobPhotoPicker({
 }: {
   photos: GbpJobPhotoDto[];
   loading: boolean;
+  loadingSocial: boolean;
   selectedId?: string | null;
   selectedIds?: string[];
   multi?: boolean;
@@ -476,6 +519,11 @@ function JobPhotoPicker({
   onReload: () => Promise<void>;
   label: string;
 }) {
+  const [source, setSource] = useState<"visit" | "social">("visit");
+  const [page, setPage] = useState(0);
+  const items = photos.filter((photo) => (photo.source === "visit") === (source === "visit"));
+  const pages = Math.ceil(items.length / 8);
+  const current = Math.min(page, Math.max(0, pages - 1));
   const isSelected = (id: string) =>
     multi ? (selectedIds ?? []).includes(id) : selectedId === id;
 
@@ -487,19 +535,34 @@ function JobPhotoPicker({
           Refresh
         </Button>
       </div>
-      {loading ? (
+      <div className="flex flex-wrap items-center gap-2">
+        {(["visit", "social"] as const).map((key) =>
+          <Button key={key} type="button" size="sm" variant={source === key ? "default" : "outline"}
+            aria-pressed={source === key} onClick={() => { setSource(key); setPage(0); }}>
+            {key === "visit" ? "Visits" : "Social"}
+          </Button>)}
+        {pages > 1 && <div className="ml-auto flex items-center gap-2 text-xs">
+          <Button type="button" variant="outline" size="sm" disabled={!current} onClick={() => setPage(current-1)}>Previous</Button>
+          {current+1} / {pages}
+          <Button type="button" variant="outline" size="sm" disabled={current+1 >= pages} onClick={() => setPage(current+1)}>Next</Button>
+        </div>}
+      </div>
+      {selectedId && <button type="button" className="text-xs underline" onClick={() => onSelect(selectedId)}>
+        Remove photo · {photos.find((p) => p.id === selectedId)?.visitTitle ?? "Selected photo"}
+      </button>}
+      {(source === "visit" ? loading : loadingSocial) ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading gallery…
         </div>
-      ) : photos.length === 0 ? (
+      ) : items.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No photos from the last 14 days. Add visit photos in the mobile app, or connect Meta in
           Settings to include Facebook and Instagram posts.
         </p>
       ) : (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 max-h-64 overflow-y-auto rounded-md border p-2">
-          {photos.map((photo) => (
+          {items.slice(current * 8, current * 8 + 8).map((photo) => (
             <button
               key={photo.id}
               type="button"
@@ -509,7 +572,7 @@ function JobPhotoPicker({
               }`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={photo.previewUrl} alt={photo.fileName} className="aspect-square w-full object-cover" />
+              <img loading="lazy" decoding="async" width={220} height={220} src={photo.previewUrl} alt={photo.fileName} className="aspect-square h-auto w-full bg-muted object-cover" />
               <div className="p-1.5">
                 <div className="flex items-center justify-between gap-1">
                   <p className="truncate text-xs font-medium">{photo.visitTitle}</p>
