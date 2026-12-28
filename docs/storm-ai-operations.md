@@ -45,3 +45,15 @@ The stateless HTTPS MCP endpoint is disabled by default. It uses a dedicated ext
 5. Disconnect by disabling STORM_MCP_ENABLED, redeploying and revoking the provider grant. Reject any pending proposals in Radar. Review tool names and outcomes under StormAiAuditLog with model storm-mcp, and review decisions under StormAiReview. The endpoint limits authenticated tool calls to approximately 30 per minute per owner. Apply request-size and abuse limits at the public edge as well.
 
 ChatGPT receives the results of requested lookups. Review organizational data-sharing settings before connecting. The MCP tool list excludes internal chat history and personal memory.
+
+## Google tools for the Radar owner
+
+Refresh the MCP tool list after deployment. Existing scopes and company selection apply.
+
+- `get_google_reviews` reads synced reviews and technician shares without triggering sync or staff notifications. An empty assignment means no recorded credit.
+- `get_gbp_analytics` reads profile performance. Use a returned metric key for daily data.
+- `get_seo_analytics` reads the connected Search Console property's dashboard, queries, pages, daily data and sitemaps.
+- `get_google_posts` reads the company time zone and queue, recent Google posts or company media IDs.
+- `propose_google_post` needs radar.propose and separate confirmation in Radar. Select publish_now or schedule. Scheduling requires the returned zone and a future local time such as 2028-07-01T09:30. Use only approved images. Check the queue or Google before retrying any uncertain result.
+
+Scheduled posts depend on the ScheduledGooglePost table and the authenticated Google posts cron. Immediate publication uses the existing local-posts handler.

@@ -130,6 +130,11 @@ export async function runStormAiTool(
       return { ok: true, data: await propose(user, name.slice(8), args, ctx?.source ?? "Radar") };
     }
     switch (name) {
+      case "get_google_reviews":
+      case "get_google_posts":
+      case "get_gbp_analytics":
+      case "get_seo_analytics":
+        return ok(await (await import("./google-tools")).googleReport(user.companyId, name, args));
       case "admin_report":
         return ok(await (await import("./admin-reports")).adminReport(user,args));
       case "list_work_options": {

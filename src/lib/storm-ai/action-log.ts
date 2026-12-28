@@ -3,6 +3,7 @@ import { addZonedDays, zonedWallTimeInputToUtc } from "@/lib/datetime/zoned";
 import type { Operation } from "./operations";
 
 export const actionNames: Record<Operation, string> & Record<string,string> = {
+  google_post: "Publish or schedule Google Business Profile post",
   edit_employee:"Update staff profile", archive_employee:"Archive employee", change_staff_role:"Change staff role",
   set_availability:"Replace working week", decide_time_off:"Review time off", resend_setup:"Resend invitation",
   crew_membership:"Change crew membership", area_membership:"Change service area membership",

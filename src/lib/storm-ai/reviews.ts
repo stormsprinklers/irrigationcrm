@@ -21,6 +21,9 @@ export async function reviewDetails(user: SessionUser, operation:string, input:u
   const {companyId} = user;
   const id = (key:string) => String(payload[key]);
   const records:Record<string,unknown> = {};
+  if (operation === "google_post") {
+    records.google = await (await import("./google-tools")).postSnapshot(companyId, payload);
+  }
   if (operation === "create_employee") {
     if (user.trueRole) throw Error("Forbidden");
     const existing = await prisma.user.findFirst({

@@ -8,7 +8,7 @@ const staff=["create_employee","archive_employee","edit_employee","change_staff_
   "decide_time_off","resend_setup","area_membership","crew_membership"];
 test("changes are closed to all but explicitly approved operations",()=>{
   assert.deepEqual(Object.keys(operations).sort(),[...staff,"create_customer","update_customer","book_job",
-    "reschedule","assign","cancel","add_note","create_task","send_sms","send_email","call_customer"].sort());
+    "reschedule","assign","cancel","add_note","create_task","send_sms","send_email","call_customer","google_post"].sort());
   for(const role of ["ADMIN","MANAGER","CSR","TECH","INSTALLER","UNKNOWN"]) {
     for(const op of ["record_payment","issue_refund","charge_card","create_invoice","send_invoice",
       "remind_invoice","create_estimate","send_estimate","update_price","enroll_plan","log_service",
@@ -18,6 +18,7 @@ test("changes are closed to all but explicitly approved operations",()=>{
       assert.throws(()=>parseBulk(role,{operation:op,items:[{},{}]}));
     }
     for(const op of staff) assert.equal(allowedOperation(role,op),role==="ADMIN");
+    assert.equal(allowedOperation(role,"google_post"),role==="ADMIN");
     assert.equal(canUseStormAiTool(role,"admin_report"),role==="ADMIN");
     assert.equal(canUseStormAiTool(role,"propose_bulk"),role==="ADMIN");
   }

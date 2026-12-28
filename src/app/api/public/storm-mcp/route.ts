@@ -1,11 +1,9 @@
 import { mcpConfig, mcpIdentity, scopes } from "@/lib/storm-ai/mcp";
-import { stormAiToolsForRole } from "@/lib/storm-ai/permissions";
+import { mcpToolsForRole } from "@/lib/storm-ai/permissions";
 import { runStormAiTool } from "@/lib/storm-ai/execute";
 import { sanitizeToolPayload } from "@/lib/storm-ai/prompt";
 import { prisma } from "@/lib/prisma";
 
-const lookup = new Set(["admin_report","suggest_route","list_work_options","search_customers","get_customer","get_customer_history","get_schedule",
-  "get_availability","get_technician","get_invoice","get_unpaid_invoices","search_price_book","get_vehicles"]);
 const versions = ["2025-11-25","2025-06-18","2025-03-26"];
 export async function POST(req:Request) {
   const config = mcpConfig();
@@ -34,12 +32,8 @@ export async function POST(req:Request) {
     instructions:"Respond only to explicit requests. Financial and payroll access is read-only. Changes need separate approval in Radar. Show the returned review URL."
   });
   if (msg.method==="ping") return reply({});
-  const tools = stormAiToolsForRole(user.role).map(t=>t.function)
-    .filter(t=>lookup.has(t.name) || (propose && t.name.startsWith("propose_")));
-  if (msg.method==="tools/list") return reply({tools:tools.map(t=>({
-    name:t.name,description:t.description,inputSchema:t.parameters,
-    annotations:{readOnlyHint:lookup.has(t.name),destructiveHint:false,openWorldHint:!lookup.has(t.name)}
-  }))});
+  const tools = mcpToolsForRole(user.role, propose);
+  if (msg.method==="tools/list") return reply({tools});
   if (msg.method!=="tools/call") return fail(-32601,"Method unavailable");
   const name = msg.params?.name;
   if (!tools.some(t=>t.name===name)) return fail(-32602,"Tool unavailable");

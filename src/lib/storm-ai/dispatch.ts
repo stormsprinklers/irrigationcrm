@@ -12,6 +12,13 @@ export async function dispatch(operation: Operation, data: Record<string,string|
   const params = (id:unknown) => ({params:Promise.resolve({id:String(id)})});
   const {customerId,visitId,...fields} = data;
   switch(operation) {
+    case "google_post": {
+      if (data.delivery === "schedule") {
+        return (await import("@/app/api/marketing/google-business/scheduled-posts/route")).POST(request(fields));
+      }
+      if (data.delivery !== "publish_now" || data.time || data.zone) throw Error("Invalid delivery");
+      return (await import("@/app/api/marketing/google-business/local-posts/route")).POST(request(fields));
+    }
     case "create_employee": {
       const { POST } = await import("@/app/api/settings/employees/route");
       return POST(request({...fields,omitPayDefaults:true}));

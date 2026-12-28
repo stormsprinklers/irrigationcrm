@@ -20,6 +20,15 @@ function operation(label: string, fields: z.ZodRawShape, roles = office) {
   return { label, schema: z.strictObject(fields), roles };
 }
 export const operations = {
+  google_post: operation("Publish or schedule a public Google Business Profile post after confirmation", {
+    summary: z.string().trim().min(1).max(1500),
+    delivery: z.enum(["publish_now", "schedule"]).describe("Use publish_now only when immediate publication is requested."),
+    time: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/).optional()
+      .describe("For schedule only. Future company local time YYYY-MM-DDTHH:mm."),
+    zone: z.string().trim().min(1).max(80).optional().describe("Required only for schedule. Use the company time zone from get_google_posts."),
+    photoId: z.string().regex(/^(media:)?[A-Za-z0-9_-]{1,100}$/).optional()
+      .describe("Optional Radar visit image ID or media:ID from this company's library. Never a URL."),
+  }, admin),
   create_employee: operation("Create staff account, sync to Learning and email password setup", {
     firstName: title, lastName: title, email: z.email().max(254), phone: phone.optional(),
     role: staffRole, division: division.optional(), title: title.optional(),
@@ -58,6 +67,8 @@ export function allowedOperation(role: string, key: string): key is Operation {
 export function parseOperation(role: string, key: string, input: unknown) {
   if (!allowedOperation(role,key)) throw Error("Forbidden");
   const data = operations[key].schema.parse(input) as Record<string, string | number | boolean>;
+  if (key === "google_post" && (data.delivery === "schedule" ? !data.time || !data.zone : data.time || data.zone))
+    throw Error("Check delivery time and zone");
   if (key === "create_employee") data.email = String(data.email).toLowerCase();
   if (key === "edit_employee" && Object.keys(data).length < 2) throw Error("No changes");
   if (key === "set_availability" && (String(data.startTime) >= String(data.endTime) ||

@@ -27,7 +27,7 @@ export default async function ReviewPage({searchParams}:{searchParams:Promise<{i
     prisma.stormAiMemory.findUnique({where:{companyId_userId_role:owner(user)}})
   ]);
   const completeBatch = !!ids && rows.length===batch.length && rows.every(r=>
-    r.operation===rows[0].operation && allowedOperation(user.role,r.operation) && r.operation!=="call_customer");
+    r.operation===rows[0].operation && allowedOperation(user.role,r.operation) && r.operation!=="call_customer" && r.operation!=="google_post");
   return <main className="overflow-auto p-5"><div className="mx-auto max-w-3xl space-y-5 text-sm">
     <Link className="underline" href="/storm-ai">Back to Storm AI</Link>
     <h1 className="text-2xl font-semibold">Review requests</h1>
