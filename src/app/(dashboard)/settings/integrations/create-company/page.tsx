@@ -18,13 +18,6 @@ type CompanyRow = {
   isCurrent: boolean;
 };
 
-type SearchUser = {
-  id: string;
-  name: string;
-  email: string;
-  companyName: string;
-};
-
 function missingRequiredFields(params: {
   name: string;
   adminName: string;
@@ -62,12 +55,9 @@ export default function CompanyAccountsPage() {
   const [createdAdminUserId, setCreatedAdminUserId] = useState<string | null>(null);
   const [showMissing, setShowMissing] = useState(false);
 
-  const [linkEmail, setLinkEmail] = useState("");
-  const [linkResult, setLinkResult] = useState<string | null>(null);
   const [linked, setLinked] = useState<
     { userId: string; email: string; companyName: string }[]
   >([]);
-  const [linkBusy, setLinkBusy] = useState(false);
 
   const [name, setName] = useState("");
   const [legalName, setLegalName] = useState("");
@@ -137,38 +127,6 @@ export default function CompanyAccountsPage() {
     if (!session?.user?.name) return;
     setAdminName((prev) => prev || session.user?.name || "");
   }, [session?.user?.name]);
-
-  async function linkByEmail() {
-    setLinkBusy(true);
-    setLinkResult(null);
-    try {
-      const findRes = await fetch(
-        `/api/account/companies/find?email=${encodeURIComponent(linkEmail.trim())}`
-      );
-      const found = (await findRes.json()) as SearchUser & { error?: string };
-      if (!findRes.ok) {
-        setLinkResult(found.error ?? "User not found");
-        return;
-      }
-      const res = await fetch("/api/account/companies", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ linkedUserId: found.id }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setLinkResult(data.error ?? "Link failed");
-        return;
-      }
-      setLinkResult(`Linked to ${found.companyName} (${found.email})`);
-      setLinkEmail("");
-      await loadLinked();
-    } catch {
-      setLinkResult("Network error");
-    } finally {
-      setLinkBusy(false);
-    }
-  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -264,44 +222,11 @@ export default function CompanyAccountsPage() {
       <div>
         <h1 className="font-display text-2xl font-bold">Company accounts</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Link logins across brands and create new companies in this CRM. After linking,
-          use <strong>Switch accounts</strong> in the avatar menu to hop between them.
+          Create companies and review your existing linked accounts.
         </p>
       </div>
 
       <section className="space-y-4 rounded-xl border border-border bg-card p-5">
-        <div>
-          <h2 className="font-semibold">Link an existing account</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Connect your login to a staff user on another company so it appears under Switch
-            accounts.
-          </p>
-        </div>
-
-        {linkResult ? (
-          <p className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
-            {linkResult}
-          </p>
-        ) : null}
-
-        <label className="block text-sm font-medium">
-          Other company staff email
-          <Input
-            className="mt-1"
-            value={linkEmail}
-            onChange={(e) => setLinkEmail(e.target.value)}
-            placeholder="admin@utah.christmas"
-            type="email"
-          />
-        </label>
-        <Button
-          type="button"
-          disabled={!linkEmail.trim() || linkBusy}
-          onClick={() => void linkByEmail()}
-        >
-          {linkBusy ? "Linking…" : "Link accounts"}
-        </Button>
-
         <div>
           <h3 className="text-sm font-medium">Linked companies</h3>
           <ul className="mt-2 space-y-2 text-sm">

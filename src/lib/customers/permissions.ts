@@ -5,11 +5,11 @@ export function canManageCustomers(role: UserRole | string) {
 }
 
 export function canDeleteCustomers(role: UserRole | string) {
-  return role === "ADMIN" || role === "MANAGER" || role === "CSR";
+  return role === "ADMIN";
 }
 
 export function canMergeCustomers(role: UserRole | string) {
-  return role === "ADMIN" || role === "MANAGER" || role === "CSR";
+  return role === "ADMIN";
 }
 
 export function canApproveCustomerDeletion(role: UserRole | string) {

@@ -1,6 +1,7 @@
+import { writeSecurityAuditEvent } from "@/lib/security/audit";
 import { VisitStatus } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { badRequestResponse, forbiddenForFieldRole, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
+import { badRequestResponse, forbiddenResponse, forbiddenForFieldRole, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { formatInTimezone } from "@/lib/datetime/zoned";
 import { holidayVisitJobSummary } from "@/lib/holiday-lighting/visit-plan";
 import { buildHolidayScheduleCsv } from "@/lib/holiday-lighting/schedule-export";
@@ -16,6 +17,7 @@ export async function GET(request: NextRequest) {
     const fieldDenied = forbiddenForFieldRole(user.role);
     if (fieldDenied) return fieldDenied;
 
+    if (user.role !== "ADMIN") return forbiddenResponse();
     const start = new Date(request.nextUrl.searchParams.get("start") ?? "");
     const end = new Date(request.nextUrl.searchParams.get("end") ?? "");
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
@@ -95,6 +97,7 @@ export async function GET(request: NextRequest) {
       }];
     });
 
+    await writeSecurityAuditEvent({ event: "CUSTOMER_EXPORT", outcome: "SUCCESS", request, actorId: user.id, companyId: user.companyId, metadata: { count: rows.length } });
     const fileDate = new Date().toISOString().slice(0, 10);
     return new NextResponse(buildHolidayScheduleCsv(rows), {
       headers: {

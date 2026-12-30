@@ -1,3 +1,4 @@
+import { writeSecurityAuditEvent } from "@/lib/security/audit";
 import { createHash, randomInt, randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
@@ -13,7 +14,7 @@ import { getCompanyCallerId } from "@/lib/voice/company-phone";
 
 const MFA_TTL_MS = 10 * 60 * 1000;
 const MFA_MAX_ATTEMPTS = 5;
-const RESET_TTL_MS = 60 * 60 * 1000;
+const RESET_TTL_MS = 15 * 60 * 1000;
 const SETUP_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const TICKET_TTL = "3m";
 
@@ -251,7 +252,7 @@ export type StartMfaResult =
     };
 
 function exposeOtp() {
-  return process.env.STAFF_AUTH_EXPOSE_OTP === "true";
+  return process.env.NODE_ENV === "development" && process.env.STAFF_AUTH_EXPOSE_OTP === "true";
 }
 
 function okMfa(
@@ -318,13 +319,11 @@ async function sendSmsMfa(
         bypassCommsFreeze: true,
       });
     } catch (err) {
-      console.error("[staff-auth] SMS send failed", { from, to: phone, err });
+      console.error("[staff-auth] verification delivery failed");
       if (!exposeOtp()) {
         return { ok: false, error: twilioSendErrorMessage(err), code: "SMS_CONFIG" };
       }
     }
-  } else {
-    console.warn(`[staff-auth] OTP for ${user.email} (no Twilio from): ${code}`);
   }
 
   return okMfa(challenge.id, destinationMasked, "SMS", code);
@@ -377,7 +376,7 @@ async function sendEmailMfa(
         html: `<p>Your Storm Sprinklers ${copy.label} code is <strong>${code}</strong>.</p><p>It expires in 10 minutes.</p><p>If you did not request this, you can ignore this email.</p>`,
       });
     } catch (err) {
-      console.error("[staff-auth] email OTP send failed", { to, err });
+      console.error("[staff-auth] verification delivery failed");
       if (!exposeOtp()) {
         return {
           ok: false,
@@ -386,8 +385,6 @@ async function sendEmailMfa(
         };
       }
     }
-  } else {
-    console.warn(`[staff-auth] email OTP for ${to} (email not configured): ${code}`);
   }
 
   return okMfa(challenge.id, destinationMasked, "EMAIL", code);
@@ -463,17 +460,24 @@ export async function verifyStaffMfaChallenge(
 
   const match = hashOpaque(String(code).trim()) === challenge.codeHash;
   if (!match) {
-    await prisma.authMfaChallenge.update({
+    const failed = await prisma.authMfaChallenge.update({
       where: { id: challenge.id },
       data: { attempts: { increment: 1 } },
+      select: { attempts: true },
+    });
+    await writeSecurityAuditEvent({
+      event: failed.attempts === MFA_MAX_ATTEMPTS ? "REPEATED_FAILURES" : "MFA_FAILURE",
+      outcome: "FAILURE", companyId: challenge.user.companyId, resourceType: "User", resourceId: challenge.user.id,
     });
     return { ok: false, error: "Invalid verification code." };
   }
 
-  await prisma.authMfaChallenge.update({
-    where: { id: challenge.id },
+  const claimed = await prisma.authMfaChallenge.updateMany({
+    where: { id: challenge.id, consumedAt: null, attempts: { lt: MFA_MAX_ATTEMPTS },
+      expiresAt: { gt: new Date() }, purpose, user: { status: "ACTIVE", systemKind: null } },
     data: { verifiedAt: new Date(), consumedAt: new Date() },
   });
+  if (!claimed.count) return { ok: false, error: "Verification code expired. Sign in again." };
 
   return { ok: true, user: challenge.user, challengeId: challenge.id };
 }
@@ -622,44 +626,31 @@ export async function requestPasswordReset(
       email: email.toLowerCase().trim(),
       status: "ACTIVE",
       systemKind: null,
+      passwordHash: { not: null },
+      role: { not: "AFFILIATE" },
     },
-    select: { id: true, email: true },
+    select: { id: true, email: true, company: { select: { name: true } } },
     orderBy: { createdAt: "asc" },
   });
   // Always return success wording to avoid account enumeration.
   if (!users.length) return { ok: true as const };
 
-  // One reset token; completing it updates every active account with this email
-  // so multi-company operators keep a shared password.
-  const user = users[0]!;
-  const raw = randomBytes(32).toString("hex");
-  await prisma.passwordResetToken.create({
-    data: {
-      userId: user.id,
-      tokenHash: hashOpaque(raw),
-      expiresAt: new Date(Date.now() + RESET_TTL_MS),
-    },
-  });
-
-  const base = (requestOrigin?.trim() || getAppBaseUrl()).replace(/\/$/, "");
-  const resetUrl = `${base}${buildResetPasswordPath(raw, returnTo)}`;
   const from = getDefaultFromEmail();
-  if (!from) {
-    console.error("[staff-auth] password reset: TWILIO_FROM_EMAIL not set");
-    if (process.env.STAFF_AUTH_EXPOSE_OTP === "true") {
-      console.warn(`[staff-auth] reset link for ${user.email}: ${resetUrl}`);
-    }
-    return { ok: true as const };
+  if (!from) return { ok: true as const };
+  // Each company gets an independent token. Never change sibling accounts.
+  for (const user of users) {
+    const raw = randomBytes(32).toString("hex");
+    await prisma.passwordResetToken.create({
+      data: { userId: user.id, tokenHash: hashOpaque(raw), expiresAt: new Date(Date.now() + RESET_TTL_MS) },
+    });
+    const resetUrl = getAppBaseUrl(requestOrigin) + buildResetPasswordPath(raw, returnTo);
+    await sendEmail({
+      from, to: [user.email], disableTracking: true, omitHtml: true,
+      subject: "Reset your Radar password",
+      text: "Reset your password for " + user.company.name + " within 15 minutes.\n\n" + resetUrl +
+        "\n\nIf you did not request this, ignore this email.",
+    }).catch(() => console.error("[staff-auth] Reset email delivery failed"));
   }
-
-  await sendEmail({
-    from,
-    to: [user.email],
-    subject: "Reset your Storm Sprinklers password",
-    text: `Reset your password using this link (expires in 1 hour):\n\n${resetUrl}\n\nIf you did not request this, ignore this email.`,
-    html: `<p>Reset your Storm Sprinklers staff password using the link below. It expires in 1 hour.</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, you can ignore this email.</p>`,
-  });
-
   return { ok: true as const };
 }
 
@@ -736,28 +727,20 @@ export async function resetStaffPassword(rawToken: string, newPassword: string) 
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
-  const siblings = await prisma.user.findMany({
-    where: {
-      email: row.user.email.toLowerCase(),
-      status: "ACTIVE",
-      systemKind: null,
-    },
-    select: { id: true },
-  });
-  const siblingIds = siblings.map((sib) => sib.id);
-
-  await prisma.$transaction([
-    ...siblings.map((sib) =>
-      prisma.user.update({
-        where: { id: sib.id },
-        data: { passwordHash },
-      })
-    ),
-    prisma.passwordResetToken.updateMany({
-      where: { userId: { in: siblingIds }, usedAt: null },
+  const changed = await prisma.$transaction(async tx => {
+    const claim = await tx.passwordResetToken.updateMany({
+      where: { id: row.id, usedAt: null, expiresAt: { gt: new Date() } },
       data: { usedAt: new Date() },
-    }),
-  ]);
-
-  return { ok: true as const };
+    });
+    if (!claim.count) return false;
+    await tx.user.update({
+      where: { id: row.userId, email: row.user.email, status: "ACTIVE", systemKind: null },
+      data: { passwordHash },
+    });
+    await tx.passwordResetToken.updateMany({
+      where: { userId: row.userId, usedAt: null }, data: { usedAt: new Date() },
+    });
+    return true;
+  });
+  return changed ? { ok: true as const } : { ok: false as const, error: "This link has expired." };
 }

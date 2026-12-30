@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { EmployeeStatus } from "@prisma/client";
 import { forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
-import { canManageEmployees, employeeSelectFields } from "@/lib/employees";
+import { canManageEmployeeAccounts, employeeSelectFields } from "@/lib/employees";
 import { pushEmployeeToLms } from "@/lib/integrations/lms-sync";
 import { prisma } from "@/lib/prisma";
 
@@ -10,7 +10,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function POST(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
-    if (!canManageEmployees(user.role)) return forbiddenResponse();
+    if (!canManageEmployeeAccounts(user.role)) return forbiddenResponse();
 
     const { id } = await params;
     const body = await request.json();

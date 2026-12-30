@@ -1,3 +1,4 @@
+import { writeSecurityAuditEvent } from "@/lib/security/audit";
 import { NextRequest, NextResponse } from "next/server";
 import { IntegrationType } from "@prisma/client";
 import {
@@ -65,7 +66,9 @@ export async function POST(request: NextRequest) {
       return badRequestResponse("Invalid integration type");
     }
 
-    const { rawKey, keyHash, keyPrefix } = generateIntegrationKey();
+    const scope = body.scope ?? "read";
+    if (scope !== "read" && scope !== "submit" && scope !== "full") return badRequestResponse("Invalid key scope");
+    const { rawKey, keyHash, keyPrefix } = generateIntegrationKey(scope);
 
     const credential = await prisma.integrationCredential.create({
       data: {
@@ -85,7 +88,8 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ credential, rawKey }, { status: 201 });
+    await writeSecurityAuditEvent({ event: "INTEGRATION_CHANGED", outcome: "SUCCESS", actorId: user.id, companyId: user.companyId, resourceType: "Integration", resourceId: credential.id });
+    return NextResponse.json({ credential, rawKey }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch {
     return unauthorizedResponse();
   }

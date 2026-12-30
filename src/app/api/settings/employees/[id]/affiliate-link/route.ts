@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { UserRole } from "@prisma/client";
 import { forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { createAffiliateSignInLink } from "@/lib/affiliate/sign-in";
-import { canManageEmployees } from "@/lib/employees";
+import { canManageEmployeeAccounts } from "@/lib/employees";
 import { prisma } from "@/lib/prisma";
 import { writeSecurityAuditEvent } from "@/lib/security/audit";
 
@@ -11,7 +11,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function POST(request: NextRequest, { params }: Params) {
   try {
     const actor = await requireSessionUser();
-    if (!canManageEmployees(actor.role)) return forbiddenResponse();
+    if (!canManageEmployeeAccounts(actor.role)) return forbiddenResponse();
     const { id } = await params;
 
     const affiliate = await prisma.user.findFirst({

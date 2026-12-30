@@ -1,7 +1,7 @@
 import type { IntegrationType } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { extractIntegrationKey, hashIntegrationKey } from "./keys";
+import { extractIntegrationKey, hashIntegrationKey, integrationMethodAllowed } from "./keys";
 import {
   AFFILIATE_DAILY_REQUEST_LIMIT,
   checkAffiliateDailyRateLimit,
@@ -17,7 +17,7 @@ export type IntegrationContext = {
 
 export async function authenticateIntegration(
   request: Request,
-  expectedType?: IntegrationType,
+  expectedType: IntegrationType,
   traffic?: "crawler" | "booking-availability" | "booking-submit"
 ): Promise<IntegrationContext | NextResponse> {
   const rawKey = extractIntegrationKey(request);
@@ -35,7 +35,11 @@ export async function authenticateIntegration(
     return NextResponse.json({ error: "Invalid integration key" }, { status: 401 });
   }
 
-  if (expectedType && credential.type !== expectedType) {
+  if (!integrationMethodAllowed(rawKey, request.method)) {
+    return NextResponse.json({ error: "Integration key does not allow this operation" }, { status: 403 });
+  }
+
+  if (credential.type !== expectedType) {
     return NextResponse.json({ error: "Integration key type mismatch" }, { status: 403 });
   }
 

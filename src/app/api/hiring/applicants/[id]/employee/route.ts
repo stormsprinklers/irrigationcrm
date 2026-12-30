@@ -1,12 +1,12 @@
 import {requireSessionUser,forbiddenResponse,notFoundResponse,badRequestResponse} from "@/lib/api-auth";
 import {assigned} from "@/lib/hiring/access";
-import {canManageEmployees,resolveEmployeeDivision,parseEmployeeNameFields} from "@/lib/employees";
+import {canManageEmployeeAccounts,resolveEmployeeDivision,parseEmployeeNameFields} from "@/lib/employees";
 import {prisma} from "@/lib/prisma";
 import {UserRole} from "@prisma/client";
 
 export async function POST(req:Request,{params}:{params:Promise<{id:string}>}){
   const user=await requireSessionUser();
-  if(!canManageEmployees(user.role)||user.trueRole)return forbiddenResponse();
+  if(!canManageEmployeeAccounts(user.role)||user.trueRole)return forbiddenResponse();
   const {id}=await params;
   const a=await prisma.jobApplicant.findFirst({where:{id,companyId:user.companyId}});
   if(!a || !await assigned(user,a.jobSlug))return notFoundResponse();

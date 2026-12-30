@@ -7,13 +7,17 @@ import {
   canMergeCustomers,
 } from "./permissions";
 
-test("CSRs can delete customers without receiving all customer-management permissions", () => {
-  assert.equal(canDeleteCustomers("CSR"), true);
+test("Only admins may delete customers", () => {
+  assert.equal(canDeleteCustomers("ADMIN"), true);
+  assert.equal(canDeleteCustomers("MANAGER"), false);
+  assert.equal(canDeleteCustomers("CSR"), false);
   assert.equal(canManageCustomers("CSR"), false);
 });
 
-test("CSRs can merge customers without receiving all customer-management permissions", () => {
-  assert.equal(canMergeCustomers("CSR"), true);
+test("Only admins may merge customers", () => {
+  assert.equal(canMergeCustomers("ADMIN"), true);
+  assert.equal(canMergeCustomers("MANAGER"), false);
+  assert.equal(canMergeCustomers("CSR"), false);
   assert.equal(canManageCustomers("CSR"), false);
   assert.equal(canMergeCustomers("TECH"), false);
 });

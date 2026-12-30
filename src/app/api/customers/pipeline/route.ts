@@ -1,3 +1,4 @@
+import { writeSecurityAuditEvent } from "@/lib/security/audit";
 import { NextRequest, NextResponse } from "next/server";
 import { forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { canViewSalesPipeline } from "@/lib/customers/permissions";
@@ -34,7 +35,8 @@ function filtersFromRequest(request: NextRequest): PipelineFilters {
 }
 
 function csvCell(value: unknown) {
-  const text = value == null ? "" : String(value);
+  const raw = value == null ? "" : String(value);
+  const text = typeof value === "string" && /^\s*[=+@-]/.test(raw) ? "'" + raw : raw;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -56,7 +58,9 @@ export async function GET(request: NextRequest) {
 
     const filters = filtersFromRequest(request);
     if (request.nextUrl.searchParams.get("format") === "csv") {
+      if (user.role !== "ADMIN") return forbiddenResponse();
       const rows = await exportSalesPipeline(user.companyId, filters);
+      await writeSecurityAuditEvent({ event: "CUSTOMER_EXPORT", outcome: "SUCCESS", request, actorId: user.id, companyId: user.companyId, metadata: { count: rows.length } });
       const header = [
         "Customer Name",
         "City",
@@ -124,6 +128,7 @@ export async function GET(request: NextRequest) {
       ].join("\r\n");
       return new NextResponse(csv, {
         headers: {
+          "Cache-Control": "private, no-store",
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="sales-pipeline-${new Date().toISOString().slice(0, 10)}.csv"`,
         },

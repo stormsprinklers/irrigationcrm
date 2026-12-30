@@ -1,5 +1,5 @@
 import { absolutePublicBlobUrl } from "@/lib/blob/urls";
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { EmployeeStatus } from "@prisma/client";
 import {
   requireSessionUser,
@@ -138,62 +138,7 @@ export async function GET() {
   }
 }
 
-/** Create a bidirectional account link for the signed-in user. */
-export async function POST(request: NextRequest) {
-  try {
-    const user = await requireSessionUser();
-
-    const actor = await prisma.user.findUnique({ where: { id: user.id }, select: { appleDemoAccount: true } });
-    if (!actor || actor.appleDemoAccount) return NextResponse.json({ error: "Review accounts cannot link companies" }, { status: 403 });
-    const body = await request.json();
-    const linkedUserId = String(body.linkedUserId ?? "");
-    if (!linkedUserId || linkedUserId === user.id) {
-      return NextResponse.json({ error: "Invalid linkedUserId" }, { status: 400 });
-    }
-
-    const target = await prisma.user.findFirst({
-      where: { id: linkedUserId, status: EmployeeStatus.ACTIVE },
-      select: { id: true, companyId: true, appleDemoAccount: true },
-    });
-    if (!target) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
-    if (target.appleDemoAccount) return NextResponse.json({ error: "Review accounts cannot link companies" }, { status: 403 });
-    if (target.companyId === user.companyId) {
-      return NextResponse.json(
-        { error: "Linked account must be on a different company" },
-        { status: 400 }
-      );
-    }
-
-    await prisma.$transaction([
-      prisma.userAccountLink.upsert({
-        where: {
-          userId_linkedUserId: { userId: user.id, linkedUserId: target.id },
-        },
-        update: {},
-        create: { userId: user.id, linkedUserId: target.id },
-      }),
-      prisma.userAccountLink.upsert({
-        where: {
-          userId_linkedUserId: { userId: target.id, linkedUserId: user.id },
-        },
-        update: {},
-        create: { userId: target.id, linkedUserId: user.id },
-      }),
-    ]);
-
-    const me = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { email: true, companyId: true },
-    });
-    if (!me) return unauthorizedResponse();
-
-    return NextResponse.json({
-      ok: true,
-      switchable: await listSwitchableAccounts(user.id, me.email, me.companyId),
-    });
-  } catch {
-    return unauthorizedResponse();
-  }
+/** New links require verified ownership of both accounts. */
+export async function POST() {
+  return NextResponse.json({ error: "Account linking is disabled." }, { status: 403 });
 }

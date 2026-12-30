@@ -1,22 +1,22 @@
 {
-  "generatedAt": "2026-12-18T17:06:00.194Z",
-  "digest": "fef3da19b4fa233a93a2ac140534206532b4cfbddb577337a3aefa14f9e6c081",
-  "totalRoutes": 615,
-  "highPriorityRoutes": 140,
-  "middlewareOnlyRoutes": 0,
-  "mutatingRoutes": 453,
+  "generatedAt": "2026-12-30T06:58:51.505Z",
+  "digest": "7f7061bc47bcd2994ac7dc52868554e9fba98d5e525cb70197883061669ad557",
+  "totalRoutes": 632,
+  "highPriorityRoutes": 146,
+  "middlewareOnlyRoutes": 1,
+  "mutatingRoutes": 461,
   "rows": [
     {
       "route": "/api/account/companies/find",
       "methods": "GET",
       "audience": "staff",
-      "authentication": "staff-session-or-mobile-bearer",
+      "authentication": "middleware-only-review",
       "roles": "not-explicit",
-      "tenantEvidence": "present",
+      "tenantEvidence": "not-local",
       "rateLimit": "none-detected",
       "sideEffects": "no",
       "auditEvidence": "none-detected",
-      "reviewPriority": "standard",
+      "reviewPriority": "high",
       "source": "src/app/api/account/companies/find/route.ts"
     },
     {
@@ -38,7 +38,7 @@
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
       "roles": "not-explicit",
-      "tenantEvidence": "not-local",
+      "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
       "auditEvidence": "none-detected",
@@ -345,6 +345,19 @@
       "source": "src/app/api/campaigns/route.ts"
     },
     {
+      "route": "/api/checklist-templates",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/checklist-templates/route.ts"
+    },
+    {
       "route": "/api/communications/proofread",
       "methods": "POST",
       "audience": "staff",
@@ -410,6 +423,19 @@
       "source": "src/app/api/cron/google-reviews/route.ts"
     },
     {
+      "route": "/api/cron/hiring",
+      "methods": "GET",
+      "audience": "scheduler",
+      "authentication": "cron-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/cron/hiring/route.ts"
+    },
+    {
       "route": "/api/cron/marketing/competitor-reviews",
       "methods": "GET",
       "audience": "scheduler",
@@ -434,6 +460,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "high",
       "source": "src/app/api/cron/marketing/drip/route.ts"
+    },
+    {
+      "route": "/api/cron/marketing/google-posts",
+      "methods": "GET",
+      "audience": "scheduler",
+      "authentication": "cron-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "not-local",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/cron/marketing/google-posts/route.ts"
     },
     {
       "route": "/api/cron/marketing/pipeline-conversions",
@@ -886,7 +925,7 @@
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
-      "auditEvidence": "none-detected",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/customers/[id]/route.ts"
     },
@@ -908,11 +947,11 @@
       "methods": "POST",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
-      "roles": "permission-helper",
+      "roles": "TECH|INSTALLER",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
-      "auditEvidence": "none-detected",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/customers/bulk/route.ts"
     },
@@ -973,11 +1012,11 @@
       "methods": "GET",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
-      "roles": "not-explicit",
+      "roles": "ADMIN",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "no",
-      "auditEvidence": "none-detected",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/customers/pipeline/route.ts"
     },
@@ -1164,6 +1203,19 @@
       "source": "src/app/api/estimates/[id]/pdf/route.ts"
     },
     {
+      "route": "/api/estimates/:id/plan",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "ADMIN|MANAGER|CSR|TECH|INSTALLER|SALES",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/estimates/[id]/plan/route.ts"
+    },
+    {
       "route": "/api/estimates/:id/post-approval",
       "methods": "GET|POST",
       "audience": "staff",
@@ -1294,11 +1346,63 @@
       "source": "src/app/api/expense-card/route.ts"
     },
     {
+      "route": "/api/gallery/:id",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/gallery/[id]/route.ts"
+    },
+    {
+      "route": "/api/hiring/access",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "not-local",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/hiring/access/route.ts"
+    },
+    {
+      "route": "/api/hiring/applicants/:id/employee",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "ADMIN|MANAGER",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/hiring/applicants/[id]/employee/route.ts"
+    },
+    {
+      "route": "/api/hiring/applicants/:id/license",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/hiring/applicants/[id]/license/route.ts"
+    },
+    {
       "route": "/api/hiring/applicants/:id",
       "methods": "GET|PATCH",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
-      "roles": "not-explicit",
+      "roles": "ADMIN|CSR",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
@@ -1312,7 +1416,7 @@
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
       "roles": "not-explicit",
-      "tenantEvidence": "present",
+      "tenantEvidence": "not-local",
       "rateLimit": "none-detected",
       "sideEffects": "no",
       "auditEvidence": "none-detected",
@@ -1324,13 +1428,26 @@
       "methods": "GET|PUT",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
-      "roles": "ADMIN|MANAGER",
+      "roles": "ADMIN|MANAGER|CSR",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/hiring/availability/route.ts"
+    },
+    {
+      "route": "/api/hiring/calendar",
+      "methods": "DELETE|GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/hiring/calendar/route.ts"
     },
     {
       "route": "/api/hiring/migrate-careers",
@@ -1350,7 +1467,7 @@
       "methods": "DELETE|GET|PUT",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
-      "roles": "ADMIN|MANAGER",
+      "roles": "ADMIN|MANAGER|CSR",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
@@ -1957,6 +2074,19 @@
       "source": "src/app/api/integrations/website/careers/route.ts"
     },
     {
+      "route": "/api/integrations/website/careers/screened",
+      "methods": "UNKNOWN",
+      "audience": "integration",
+      "authentication": "integration-key",
+      "roles": "not-explicit",
+      "tenantEvidence": "not-local",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/integrations/website/careers/screened/route.ts"
+    },
+    {
       "route": "/api/integrations/website/crawler",
       "methods": "POST",
       "audience": "integration",
@@ -2020,6 +2150,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "high",
       "source": "src/app/api/integrations/website/review-stats/route.ts"
+    },
+    {
+      "route": "/api/integrations/website/storm",
+      "methods": "GET|POST",
+      "audience": "integration",
+      "authentication": "integration-key",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "high",
+      "source": "src/app/api/integrations/website/storm/route.ts"
     },
     {
       "route": "/api/integrations/website/winterization",
@@ -3166,6 +3309,19 @@
       "source": "src/app/api/marketing/google-business/route.ts"
     },
     {
+      "route": "/api/marketing/google-business/scheduled-posts",
+      "methods": "UNKNOWN",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "permission-helper",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/google-business/scheduled-posts/route.ts"
+    },
+    {
       "route": "/api/marketing/google-business/status",
       "methods": "GET",
       "audience": "staff",
@@ -3281,6 +3437,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/marketing/meta-ads/status/route.ts"
+    },
+    {
+      "route": "/api/marketing/organic-seo/comparison",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/marketing/organic-seo/comparison/route.ts"
     },
     {
       "route": "/api/marketing/organic-seo/rankings",
@@ -5038,6 +5207,19 @@
       "source": "src/app/api/public/invoices/[token]/attachments/[attachmentId]/route.ts"
     },
     {
+      "route": "/api/public/storm-mcp",
+      "methods": "POST",
+      "audience": "public",
+      "authentication": "public-or-capability-token",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "present",
+      "reviewPriority": "high",
+      "source": "src/app/api/public/storm-mcp/route.ts"
+    },
+    {
       "route": "/api/push/subscribe",
       "methods": "POST",
       "audience": "staff",
@@ -5133,11 +5315,11 @@
       "methods": "GET",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
-      "roles": "permission-helper",
+      "roles": "ADMIN",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "no",
-      "auditEvidence": "none-detected",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/schedule/holiday-lighting-export/route.ts"
     },
@@ -5150,7 +5332,7 @@
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
-      "auditEvidence": "none-detected",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/schedule/jobs/[id]/route.ts"
     },
@@ -5322,6 +5504,19 @@
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
       "source": "src/app/api/settings/agents/receptionist/activity/route.ts"
+    },
+    {
+      "route": "/api/settings/agents/receptionist/pilot",
+      "methods": "GET",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "ADMIN|MANAGER",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "no",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/settings/agents/receptionist/pilot/route.ts"
     },
     {
       "route": "/api/settings/booking/google-calendar/callback",
@@ -5692,7 +5887,7 @@
       "methods": "GET|POST",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
-      "roles": "permission-helper",
+      "roles": "ADMIN",
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
@@ -5878,7 +6073,7 @@
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
-      "auditEvidence": "none-detected",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/settings/integrations/[id]/route.ts"
     },
@@ -5917,7 +6112,7 @@
       "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
-      "auditEvidence": "none-detected",
+      "auditEvidence": "present",
       "reviewPriority": "standard",
       "source": "src/app/api/settings/integrations/route.ts"
     },
@@ -6832,6 +7027,19 @@
       "source": "src/app/api/storm-ai/realtime/tools/route.ts"
     },
     {
+      "route": "/api/storm-ai/review",
+      "methods": "POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/storm-ai/review/route.ts"
+    },
+    {
       "route": "/api/stripe/config",
       "methods": "GET",
       "audience": "staff",
@@ -7032,7 +7240,7 @@
       "audience": "provider",
       "authentication": "twilio-signature",
       "roles": "not-explicit",
-      "tenantEvidence": "not-local",
+      "tenantEvidence": "present",
       "rateLimit": "none-detected",
       "sideEffects": "yes",
       "auditEvidence": "none-detected",
@@ -7496,6 +7704,19 @@
     },
     {
       "route": "/api/visits/:id/checklists",
+      "methods": "GET|POST",
+      "audience": "staff",
+      "authentication": "staff-session-or-mobile-bearer",
+      "roles": "not-explicit",
+      "tenantEvidence": "present",
+      "rateLimit": "none-detected",
+      "sideEffects": "yes",
+      "auditEvidence": "none-detected",
+      "reviewPriority": "standard",
+      "source": "src/app/api/visits/[id]/checklists/route.ts"
+    },
+    {
+      "route": "/api/visits/:id/cost-report",
       "methods": "GET",
       "audience": "staff",
       "authentication": "staff-session-or-mobile-bearer",
@@ -7505,7 +7726,7 @@
       "sideEffects": "no",
       "auditEvidence": "none-detected",
       "reviewPriority": "standard",
-      "source": "src/app/api/visits/[id]/checklists/route.ts"
+      "source": "src/app/api/visits/[id]/cost-report/route.ts"
     },
     {
       "route": "/api/visits/:id/discounts",

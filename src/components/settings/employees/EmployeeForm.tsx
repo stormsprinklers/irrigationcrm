@@ -10,7 +10,7 @@ import { blobProxyUrl } from "@/lib/blob/urls";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { ROLE_DESCRIPTIONS, ROLE_LABELS, PAY_TYPE_LABELS, canManageEmployees, canEditEmployeeWorkHours, canViewEmployeeLms, employeeInitials, formatEmployeeName, splitFullName } from "@/lib/employees";
+import { ROLE_DESCRIPTIONS, ROLE_LABELS, PAY_TYPE_LABELS, canManageEmployeeAccounts, canEditEmployeeWorkHours, canViewEmployeeLms, employeeInitials, formatEmployeeName, splitFullName } from "@/lib/employees";
 import { trueRoleOf } from "@/lib/role-preview";
 import { EmployeeTrainingPanel } from "./EmployeeTrainingPanel";
 import { EmployeeWorkHoursEditor } from "./EmployeeWorkHoursEditor";
@@ -114,7 +114,7 @@ export function EmployeeForm({ employee, serviceAreas, onSaved, onCancel }: Prop
   const trueRole = session?.user ? trueRoleOf(session.user) : "";
   const effectiveRole = session?.user?.role ?? "";
   const isAdmin = trueRole === "ADMIN";
-  const canManage = canManageEmployees(effectiveRole);
+  const canManage = canManageEmployeeAccounts(effectiveRole);
   const colorOnly = effectiveRole === "CSR" && !canManage;
   const showLms = canViewEmployeeLms(effectiveRole);
   const canEditReviewAliases = trueRole === "ADMIN" || trueRole === "MANAGER";

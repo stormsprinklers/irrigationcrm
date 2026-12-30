@@ -39,3 +39,15 @@ test("supports Meta field_data answer arrays", () => {
     { key: "how_many_trees", label: "How many trees", value: "4" },
   ]);
 });
+
+test("hides sensitive form answers by key or explicit label", () => {
+  const field_data = [
+    { name: "card_number", values: ["test"] },
+    { name: "custom1", label: "Bank account number", values: ["test"] },
+    { name: "cvv", values: ["test"] },
+    { name: "custom2", label: "Color", values: ["Green"] },
+  ];
+  assert.deepEqual(extractWebsiteFormResponses({ field_data }), [
+    { key: "custom2", label: "Color", value: "Green" },
+  ]);
+});

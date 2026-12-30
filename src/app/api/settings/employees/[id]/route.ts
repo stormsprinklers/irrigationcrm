@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { PayType, UserRole } from "@prisma/client";
 import { badRequestResponse, forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
-import { canDeleteEmployee, canEditEmployeeColor, canManageEmployees, employeeSelectFields, parseEmployeeNameFields, redactEmployeeForRole, resolveEmployeeDivision } from "@/lib/employees";
+import { canDeleteEmployee, canEditEmployeeColor, canManageEmployeeAccounts, employeeSelectFields, parseEmployeeNameFields, redactEmployeeForRole, resolveEmployeeDivision } from "@/lib/employees";
 import {
   generateReviewNameAliases,
   reservedReviewNameTokens,
@@ -56,7 +56,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       return NextResponse.json(employee ? redactEmployeeForRole(employee, user.role) : employee);
     }
 
-    if (!canManageEmployees(user.role)) return forbiddenResponse();
+    if (!canManageEmployeeAccounts(user.role)) return forbiddenResponse();
     const { serviceAreaIds, ...fields } = body;
 
     if (fields.email && fields.email !== existing.email) {

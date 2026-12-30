@@ -8,7 +8,7 @@ const SENSITIVE_METADATA_KEY = /(authorization|cookie|password|secret|token|code
 
 export type SecurityAuditMetadata = Record<string, string | number | boolean | null | undefined>;
 
-function auditHash(scope: string, value: string) {
+export function auditHash(scope: string, value: string) {
   const pepper = process.env.RATE_LIMIT_PEPPER?.trim() || getAuthSecret()?.trim() || "local-development";
   return createHash("sha256")
     .update(`${pepper}\0${scope}\0${value.trim().toLowerCase()}`)

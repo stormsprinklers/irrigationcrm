@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { EmployeeStatus, UserRole } from "@prisma/client";
 import { badRequestResponse, forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
-import { canManageEmployees, employeeSelectFields, parseEmployeeNameFields, redactEmployeeForRole, resolveEmployeeDivision } from "@/lib/employees";
+import { canManageEmployeeAccounts, employeeSelectFields, parseEmployeeNameFields, redactEmployeeForRole, resolveEmployeeDivision } from "@/lib/employees";
 import { resolveCreateEmployeePay } from "@/lib/compensation/defaults";
 import { pushEmployeeToLms } from "@/lib/integrations/lms-sync";
 import { generateReviewNameAliases, REVIEW_ALIAS_ROLES } from "@/lib/google-business/review-aliases";
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireSessionUser();
-    if (!canManageEmployees(user.role)) return forbiddenResponse();
+    if (!canManageEmployeeAccounts(user.role)) return forbiddenResponse();
 
     const body = await request.json();
     const { firstName, lastName, name, email, phone, role, title, division, color, address, city, state, zip, birthDate, tags, serviceAreaIds, payType, hourlyRate, commissionPercent, annualSalary, websiteTeamSlug } = body;

@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmployeeForm, type EmployeeRecord } from "./EmployeeForm";
 import { CrewManager } from "./CrewManager";
 import { SyncEmployeesFromCompanyModal } from "./SyncEmployeesFromCompanyModal";
-import { ROLE_LABELS, canDeleteEmployee, canManageEmployees, canViewEmployeeLms, employeeInitials, formatEmployeeName, splitFullName } from "@/lib/employees";
+import { ROLE_LABELS, canDeleteEmployee, canManageEmployeeAccounts, canViewEmployeeLms, employeeInitials, formatEmployeeName, splitFullName } from "@/lib/employees";
 import { blobProxyUrl } from "@/lib/blob/urls";
 import { useSession } from "next-auth/react";
 
@@ -21,7 +21,7 @@ type CertBadge = { title: string; badgeUrl: string | null };
 export function EmployeeList() {
   const { data: session } = useSession();
   const role = session?.user?.role ?? "";
-  const canManage = canManageEmployees(role);
+  const canManage = canManageEmployeeAccounts(role);
   const canDelete = canDeleteEmployee(role);
   const showLms = canViewEmployeeLms(role);
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);

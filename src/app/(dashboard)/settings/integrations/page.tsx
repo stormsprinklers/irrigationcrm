@@ -120,6 +120,7 @@ export default function SettingsIntegrationsPage() {
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [syncingLms, setSyncingLms] = useState(false);
   const [newType, setNewType] = useState<(typeof INTEGRATION_TYPES)[number]>("WEBSITE");
+  const [scope, setScope] = useState("read");
   const [newLabel, setNewLabel] = useState("");
   const [creating, setCreating] = useState(false);
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
@@ -181,7 +182,7 @@ export default function SettingsIntegrationsPage() {
       const res = await fetch("/api/settings/integrations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: newType, label: newLabel || `${newType} key` }),
+        body: JSON.stringify({ type: newType, scope, label: newLabel || `${newType} key` }),
       });
       if (!res.ok) throw new Error();
       const data = await res.json();
@@ -627,6 +628,14 @@ export default function SettingsIntegrationsPage() {
                   placeholder="Production website"
                 />
               </div>
+              <label className="flex flex-col gap-1 text-sm">
+                Allowed requests
+                <select value={scope} onChange={event => setScope(event.target.value)} className="rounded-md border bg-background px-3 py-2">
+                  <option value="read">Read (GET, HEAD)</option>
+                  <option value="submit">Submit (POST)</option>
+                  <option value="full">All for this integration</option>
+                </select>
+              </label>
               <Button onClick={createKey} disabled={creating}>
                 {creating ? "Creating..." : "Generate key"}
               </Button>
@@ -641,7 +650,7 @@ export default function SettingsIntegrationsPage() {
                     <div>
                       <p className="text-sm font-medium">{c.label}</p>
                       <p className="text-xs text-muted-foreground">
-                        {c.type} · {c.keyPrefix}… · {c.enabled ? "Active" : "Disabled"}
+                        {c.type} · {c.keyPrefix.startsWith("crm_int_ro_") ? "Read" : c.keyPrefix.startsWith("crm_int_submit_") ? "POST only" : "All methods"} · {c.keyPrefix}… · {c.enabled ? "Active" : "Disabled"}
                         {c.lastUsedAt &&
                           ` · Last used ${new Date(c.lastUsedAt).toLocaleString()}`}
                       </p>

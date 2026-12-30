@@ -3,8 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { authorizeCronRequest } from "@/lib/security/trusted-request";
 
 function auditRetentionDays() {
-  const parsed = Number(process.env.SECURITY_AUDIT_RETENTION_DAYS ?? "365");
-  return Number.isFinite(parsed) ? Math.min(2555, Math.max(90, Math.floor(parsed))) : 365;
+  const parsed = Number(process.env.SECURITY_AUDIT_RETENTION_DAYS ?? "366");
+  return Number.isFinite(parsed) ? Math.min(2555, Math.max(366, Math.floor(parsed))) : 366;
 }
 
 export async function GET(request: Request) {

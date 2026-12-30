@@ -15,7 +15,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
 
 export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
   ADMIN: "Full access including delete and billing settings",
-  MANAGER: "Manage schedule, employees, and customers",
+  MANAGER: "Manage schedules, crews and customers",
   CSR: "Handle inbox, customers, and scheduling",
   TECH: "Service technician — view assigned service visits and team inbox",
   INSTALLER: "Install crew member — view assigned install visits and team inbox",
@@ -70,6 +70,10 @@ export const PAY_TYPE_LABELS: Record<string, string> = {
   SALARY: "Salary (yearly)",
 };
 
+export function canManageEmployeeAccounts(role: string) {
+  return role === "ADMIN";
+}
+
 export function canManageEmployees(role: string) {
   return role === "ADMIN" || role === "MANAGER";
 }
@@ -95,7 +99,8 @@ export function canManageServiceAreas(role: string) {
 }
 
 export function redactEmployeeForRole<T extends object>(employee: T, role: string): T {
-  if (role !== "CSR" && role !== "MARKETER") return employee;
+  if (role === "ADMIN") return employee;
+  if (role === "MANAGER") return { ...employee, annualSalary: null, commissionPercent: null, hourlyRate: null };
   return {
     ...employee,
     payType: null,

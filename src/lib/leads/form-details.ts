@@ -80,6 +80,16 @@ const NON_RESPONSE_KEYS = new Set([
   "landingpage",
   "conversionpage",
   "sessionid",
+  "password",
+  "passcode",
+  "creditcardnumber",
+  "cardnumber",
+  "cvv",
+  "cvc",
+  "routingnumber",
+  "bankaccountnumber",
+  "ssn",
+  "socialsecuritynumber",
 ]);
 
 function normalizedKey(value: string) {
@@ -128,6 +138,7 @@ export function extractWebsiteFormResponses(
   const add = (key: string, rawValue: unknown, label?: string) => {
     const normalized = normalizedKey(key);
     if (!normalized || NON_RESPONSE_KEYS.has(normalized) || seen.has(normalized)) return;
+    if (label && NON_RESPONSE_KEYS.has(normalizedKey(label))) return;
     const value = responseValue(rawValue);
     if (!value || /^\{\{.+\}\}$/.test(value)) return;
     seen.add(normalized);
@@ -141,7 +152,7 @@ export function extractWebsiteFormResponses(
         const row = asRecord(item);
         if (!row) continue;
         const key = asString(row.name) ?? asString(row.key) ?? asString(row.id);
-        const label = asString(row.label) ?? asString(row.name) ?? key;
+        const label = asString(row.label);
         const answer = row.values ?? row.value ?? row.field_value ?? row.fieldValue;
         if (key) add(key, answer, label ?? undefined);
       }

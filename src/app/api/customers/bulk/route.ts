@@ -1,3 +1,4 @@
+import { writeSecurityAuditEvent } from "@/lib/security/audit";
 import { NextRequest, NextResponse } from "next/server";
 import {
   badRequestResponse,
@@ -32,6 +33,7 @@ export const maxDuration = 60;
 export async function POST(request: NextRequest) {
   try {
     const user = await requireSessionUser();
+    if (["TECH", "INSTALLER"].includes(user.role)) return forbiddenResponse();
     const body = await request.json();
     const action = body.action as BulkAction | undefined;
     const rawCustomerIds: unknown[] = Array.isArray(body.customerIds) ? body.customerIds : [];
@@ -56,6 +58,7 @@ export async function POST(request: NextRequest) {
       const result = await bulkDeleteCustomers(user.companyId, customerIds, {
         allowBillingHistory: canApproveCustomerDeletion(user.role),
       });
+      await writeSecurityAuditEvent({ event: "BULK_DELETE", outcome: "SUCCESS", request, actorId: user.id, companyId: user.companyId, metadata: { count: customerIds.length - result.failed.length } });
       return NextResponse.json({ ok: result.failed.length === 0, ...result });
     }
 

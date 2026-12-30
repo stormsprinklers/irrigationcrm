@@ -66,23 +66,15 @@ export async function POST(request: NextRequest) {
       }
 
       const passwordHash = await bcrypt.hash(password, 12);
-      const siblings = await prisma.user.findMany({
-        where: {
-          email: user.email.toLowerCase(),
-          status: "ACTIVE",
-          systemKind: null,
-        },
-        select: { id: true },
-      });
-
-      await prisma.$transaction(
-        siblings.map((sib) =>
-          prisma.user.update({
-            where: { id: sib.id },
-            data: { passwordHash },
-          })
-        )
-      );
+      await prisma.$transaction([
+        prisma.user.update({
+          where: { id: user.id, companyId: user.companyId, status: "ACTIVE", systemKind: null },
+          data: { passwordHash },
+        }),
+        prisma.passwordResetToken.updateMany({
+          where: { userId: user.id, usedAt: null }, data: { usedAt: new Date() },
+        }),
+      ]);
 
       return NextResponse.json({ ok: true });
     }

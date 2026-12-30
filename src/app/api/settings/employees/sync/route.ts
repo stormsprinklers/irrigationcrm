@@ -5,7 +5,7 @@ import {
   requireSessionUser,
   unauthorizedResponse,
 } from "@/lib/api-auth";
-import { canManageEmployees } from "@/lib/employees";
+import { canManageEmployeeAccounts } from "@/lib/employees";
 import {
   assertOperatedSourceCompany,
   listEmployeeSyncSourceCompanies,
@@ -16,7 +16,7 @@ import {
 export async function GET(request: NextRequest) {
   try {
     const user = await requireSessionUser();
-    if (!canManageEmployees(user.role)) return forbiddenResponse();
+    if (!canManageEmployeeAccounts(user.role)) return forbiddenResponse();
 
     const sourceCompanyId = request.nextUrl.searchParams.get("sourceCompanyId");
     const catalogs = await listEmployeeSyncSourceCompanies({
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireSessionUser();
-    if (!canManageEmployees(user.role)) return forbiddenResponse();
+    if (!canManageEmployeeAccounts(user.role)) return forbiddenResponse();
 
     const body = await request.json();
     const sourceCompanyId = String(body.sourceCompanyId ?? "");

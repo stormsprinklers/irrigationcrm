@@ -1,3 +1,4 @@
+import { passwordBackoff, flagFailures } from "@/lib/security/login-delay";
 import { NextRequest, NextResponse } from "next/server";
 import { AuthMfaPurpose } from "@prisma/client";
 import { beginStaffPasswordLogin } from "@/lib/staff-auth";
@@ -28,18 +29,20 @@ export async function POST(request: NextRequest) {
       `${email}:${companyId ?? "any"}`
     );
     if (limited) return limited;
+    const backoff = await passwordBackoff(email);
+    if (backoff) return backoff;
 
     const result = await beginStaffPasswordLogin(email, password, purpose, companyId);
     if (!result.ok) {
       await writeSecurityAuditEvent({
         event: "AUTH_PASSWORD_LOGIN",
-        outcome: "FAILURE",
+        outcome: result.code === "INVALID" ? "FAILURE" : "DENIED",
         request,
-        companyId,
         subject: email,
         audience: purpose,
         metadata: { reason: result.code },
       });
+      if (result.code === "INVALID") await flagFailures(email);
       const status = result.code === "INVALID" ? 401 : 400;
       return NextResponse.json({ error: result.error, code: result.code }, { status });
     }

@@ -1,3 +1,4 @@
+import { writeSecurityAuditEvent } from "@/lib/security/audit";
 import { NextRequest, NextResponse } from "next/server";
 import { forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
@@ -36,6 +37,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       },
     });
 
+    await writeSecurityAuditEvent({ event: "INTEGRATION_CHANGED", outcome: "SUCCESS", actorId: user.id, companyId: user.companyId, resourceType: "Integration", resourceId: id });
     return NextResponse.json(updated);
   } catch {
     return unauthorizedResponse();
@@ -56,6 +58,7 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
     }
 
     await prisma.integrationCredential.delete({ where: { id } });
+    await writeSecurityAuditEvent({ event: "INTEGRATION_CHANGED", outcome: "SUCCESS", actorId: user.id, companyId: user.companyId, resourceType: "Integration", resourceId: id });
     return NextResponse.json({ ok: true });
   } catch {
     return unauthorizedResponse();

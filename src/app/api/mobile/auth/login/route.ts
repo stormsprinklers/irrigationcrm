@@ -1,3 +1,4 @@
+import { passwordBackoff, flagFailures } from "@/lib/security/login-delay";
 import { NextRequest, NextResponse } from "next/server";
 import { AuthMfaPurpose } from "@prisma/client";
 import { badRequestResponse } from "@/lib/api-auth";
@@ -24,6 +25,8 @@ export async function POST(request: NextRequest) {
       `${email}:${companyId ?? "any"}`
     );
     if (limited) return limited;
+    const backoff = await passwordBackoff(email);
+    if (backoff) return backoff;
 
     const result = await authenticateMobileUser(email, password, companyId);
     if ("error" in result) {
@@ -50,11 +53,11 @@ export async function POST(request: NextRequest) {
         event: "AUTH_PASSWORD_LOGIN",
         outcome: status === 403 ? "DENIED" : "FAILURE",
         request,
-        companyId,
         subject: email,
         audience: "mobile",
         metadata: { status },
       });
+      if (status === 401) await flagFailures(email);
       return NextResponse.json({ error: message }, { status });
     }
 
