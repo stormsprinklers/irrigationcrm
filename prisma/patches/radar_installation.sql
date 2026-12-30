@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS radar_installation_budget (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS radar_installation_work (
-  visit_id text PRIMARY KEY REFERENCES "Visit"("id") ON DELETE CASCADE,
+  visit_id text PRIMARY KEY REFERENCES "ScheduledJob"("id") ON DELETE CASCADE,
   company_id text NOT NULL,
   option_id text NOT NULL,
   budget jsonb NOT NULL,

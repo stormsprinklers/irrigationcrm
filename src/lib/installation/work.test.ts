@@ -1,8 +1,19 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import type {Prisma} from "@prisma/client";
+import {readFileSync} from "node:fs";
+import {Prisma} from "@prisma/client";
 import {checkClock,readWork} from "./work";
 import {progress} from "./progress";
+
+test("installation foreign keys and crew queries use physical Prisma table names",()=>{
+  const tables=new Set(Prisma.dmmf.datamodel.models.map(model=>model.dbName??model.name));
+  for(const file of ["prisma/patches/radar_installation.sql","src/lib/installation/work.ts"]){
+    const sql=readFileSync(file,"utf8");
+    const refs=[...sql.matchAll(/(?:REFERENCES|JOIN|FROM) "([A-Za-z_]+)"/g)];
+    assert.ok(refs.length>0);
+    for(const [,table] of refs)assert.ok(tables.has(table),file+" uses unknown table "+table);
+  }
+});
 
 function setup(){
   const at=Date.now()-60000;

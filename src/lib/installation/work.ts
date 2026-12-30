@@ -7,10 +7,10 @@ type DB=Prisma.TransactionClient;
 export async function readWork(db:DB,company:string,id:string):Promise<Work|null>{
   const [row]=await db.$queryRaw<Work[]>`
     SELECT w.option_id,w.budget,w.events FROM radar_installation_work w
-      JOIN "Visit" v ON v.id=w.visit_id AND v."companyId"=w.company_id
+      JOIN "ScheduledJob" v ON v.id=w.visit_id AND v."companyId"=w.company_id
       WHERE w.visit_id=${id} AND w.company_id=${company}
     UNION ALL
-    SELECT b.option_id,b.budget,'[]'::jsonb FROM "Visit" v
+    SELECT b.option_id,b.budget,'[]'::jsonb FROM "ScheduledJob" v
       JOIN "Estimate" e ON e.id=v."estimateId" AND e."companyId"=v."companyId" AND e."customerId"=v."customerId"
       JOIN radar_installation_budget b ON b.company_id=e."companyId" AND b.estimate_id=e.id AND b.option_id=e."selectedOptionId"
       WHERE v.id=${id} AND v."companyId"=${company} AND v.division='INSTALL' AND NOT v."isCallback"
@@ -44,7 +44,7 @@ export async function readWork(db:DB,company:string,id:string):Promise<Work|null
 // uses a server timestamp and the revision the crew actually saw.
 export async function lockJob(db:DB,company:string,id:string){
   const [visit]=await db.$queryRaw<{status:string;estimateId:string|null}[]>`
-    SELECT status::text,"estimateId" FROM "Visit" WHERE id=${id} AND "companyId"=${company} FOR UPDATE`;
+    SELECT status::text,"estimateId" FROM "ScheduledJob" WHERE id=${id} AND "companyId"=${company} FOR UPDATE`;
   if(!visit)return null;
   const work=await readWork(db,company,id);
   return {work,status:visit.status};
