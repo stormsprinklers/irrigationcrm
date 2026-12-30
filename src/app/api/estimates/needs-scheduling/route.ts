@@ -18,6 +18,7 @@ export async function GET() {
     const estimates = await prisma.estimate.findMany({
       where: { companyId: user.companyId, needsScheduling: true },
       include: {
+        lineItems:{where:{id:{startsWith:"install-line-"}},select:{optionId:true}},
         customer: { select: { id: true, name: true, phone: true } },
         property: { select: { id: true, name: true, address: true, city: true } },
       },
@@ -43,7 +44,7 @@ export async function GET() {
         installDurationDays: e.installDurationDays,
         approvedAt: e.approvedAt?.toISOString() ?? null,
         designProjectId: e.designProjectId,
-        visitId: e.visitId ?? visitByEstimate.get(e.id) ?? null,
+        visitId: e.lineItems.some(i=>i.optionId===e.selectedOptionId) ? visitByEstimate.get(e.id)??null : e.visitId ?? visitByEstimate.get(e.id) ?? null,
       })),
     });
   } catch {

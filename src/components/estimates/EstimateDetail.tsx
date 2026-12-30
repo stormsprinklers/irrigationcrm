@@ -1,4 +1,5 @@
 "use client";
+import { FullInstallation } from "./FullInstallation";
 
 import { approvalLocked, approvedOption } from "@/lib/estimates/approval-option";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -88,6 +89,7 @@ type EstimateData = {
   visit: { id: string; title: string; startAt: string } | null;
   options: EstimateOptionData[];
   lineItems: Array<{
+    sku?:string; imageUrl?:string;
     id: string;
     optionId: string | null;
     name: string;
@@ -1049,7 +1051,7 @@ export function EstimateDetail({ estimateId }: Props) {
           ) : null}
 
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+            <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
               <CardTitle className="text-base">
                 Line items
                 {activeOption ? (
@@ -1058,6 +1060,7 @@ export function EstimateDetail({ estimateId }: Props) {
                   </span>
                 ) : null}
               </CardTitle>
+              {!locked && activeOption && estimate.status==="DRAFT" && <FullInstallation estimateId={estimateId} optionId={activeOption.id} refresh={load}/>}
               <Button variant="outline" size="sm" onClick={() => setPickerOpen(true)} disabled={saving}>
                 Add item
               </Button>
@@ -1070,7 +1073,9 @@ export function EstimateDetail({ estimateId }: Props) {
                 optionLineItems.map((item) => (
                   <div key={item.id} className="flex items-center justify-between rounded-md border p-3 text-sm">
                     <div>
+                      {item.imageUrl && <img src={item.imageUrl} className="float-left mr-3 h-14 w-14 rounded-lg object-cover" alt=""/>}
                       <div className="font-medium">{item.name}</div>
+                      {item.sku && <small>{item.sku} · {item.description}</small>}
                       <div className="text-muted-foreground">
                         {formatEstimateLineQtyPrice({
                           quantity: item.quantity,
@@ -1485,7 +1490,7 @@ export function EstimateDetail({ estimateId }: Props) {
         }}
       />
 
-      <ItemPicker plans={<PlanPicker id={estimateId} open close={()=>setPickerOpen(false)}/>} open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={addLineItem} />
+      <ItemPicker plans={<>{!locked && activeOption && estimate.status==="DRAFT" && <FullInstallation estimateId={estimateId} optionId={activeOption.id} refresh={async()=>{await load();setPickerOpen(false)}}/>}<PlanPicker id={estimateId} open close={()=>setPickerOpen(false)}/></>} open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={addLineItem} />
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { get } from "@vercel/blob";
+import { digest } from "@/lib/installation/access";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/api-auth";
@@ -46,7 +48,7 @@ async function loadEstimate(companyId: string, customerId: string, idOrToken: st
       },
       lineItems: {
         orderBy: { sortOrder: "asc" },
-        include: { priceBookItem: { select: { type: true } } },
+        include: { priceBookItem: { select: { type: true, sku:true, imageUrl:true } } },
       },
       options: { orderBy: { sortOrder: "asc" } },
       discounts: true,
@@ -69,7 +71,7 @@ async function loadEstimate(companyId: string, customerId: string, idOrToken: st
   });
 }
 
-export async function GET(request: NextRequest, { params }: Params) {
+async function loadAuthorized(request: NextRequest, { params }: Params) {
   const { id } = await params;
   if (process.env.NODE_ENV === "development" && id === "sample") {
     const optionId = "sample-seasonal-option";
@@ -259,4 +261,29 @@ export async function GET(request: NextRequest, { params }: Params) {
     company: portalCompanyPayload(estimate.company),
     authenticated: false,
   });
+}
+
+export async function GET(request:NextRequest, params:Params) {
+  const result=await loadAuthorized(request,params);
+  const key=request.nextUrl.searchParams.get("installationDocument");
+  if(!key || !result.ok) return result;
+  // Keep the same portal token, preview, customer, and video gate as the estimate itself.
+  const {estimate}=await result.json();
+  const denied=()=>new Response(null,{status:404});
+  if(!estimate?.id || !["guide","coi","plan"].includes(key)) return denied();
+  const option=request.nextUrl.searchParams.get("installationOption");
+  if(!option || !estimate.options.some((o:{id:string})=>o.id===option) ||
+     !estimate.lineItems.some((l:{optionId:string;sku?:string})=>l.optionId===option && l.sku==="INST-SYSTEM")) return denied();
+  const attachment=await prisma.estimateAttachment.findFirst({
+    where:{estimateId:estimate.id,id:"install_"+key+"_"+digest(key==="plan"?option:estimate.id),mimeType:"application/pdf"},
+    select:{blobUrl:true}
+  });
+  if(!attachment) return denied();
+  const pdf=await get(attachment.blobUrl,{access:"private"}).catch(()=>null);
+  if(pdf?.statusCode!==200 || !pdf.stream) return denied();
+  return new Response(pdf.stream,{headers:{
+    "Cache-Control":"private, no-store","Content-Type":"application/pdf","X-Content-Type-Options":"nosniff",
+    "Content-Disposition":'attachment; filename="Storm-'+key+'.pdf"', "Referrer-Policy":"no-referrer",
+    "Content-Security-Policy":"default-src 'none'; sandbox"
+  }});
 }

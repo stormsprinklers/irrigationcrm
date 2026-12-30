@@ -9,6 +9,7 @@ import { effectiveSessionRole } from "@/lib/auth/effective-role";
 import { prisma } from "@/lib/prisma";
 
 const publicPaths = [
+  "/installation",
   "/.well-known/oauth-protected-resource",
   "/",
   "/privacy",

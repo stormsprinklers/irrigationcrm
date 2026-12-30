@@ -16,7 +16,7 @@ export const estimateInclude = {
   options: { orderBy: { sortOrder: "asc" as const } },
   lineItems: {
     orderBy: { sortOrder: "asc" as const },
-    include: { priceBookItem: { select: { type: true, unit: true } } },
+    include: { priceBookItem: { select: { type: true, unit: true, sku:true, imageUrl:true } } },
   },
   discounts: true,
   notes: { orderBy: { createdAt: "desc" as const } },
@@ -104,6 +104,7 @@ export function serializeEstimate(
       quantity: toNumber(item.quantity),
       unitPrice: toNumber(item.unitPrice),
       unit: item.unit?.trim() || item.priceBookItem?.unit?.trim() || "each",
+      ...(item.priceBookItem?.sku?.startsWith("INST-") && item.priceBookItem.imageUrl?.startsWith("/installation/") ? {sku:item.priceBookItem.sku,imageUrl:item.priceBookItem.imageUrl} : {}),
       itemType: item.priceBookItem?.type ?? null,
       total: toNumber(item.total),
       sortOrder: item.sortOrder,

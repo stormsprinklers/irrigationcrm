@@ -20,7 +20,7 @@ export function buildSecurityHeaders(production: boolean): SecurityHeader[] {
     "frame-src 'self' https://js.stripe.com https://hooks.stripe.com https://www.google.com",
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self' https://checkout.stripe.com",
+    "form-action 'self' https://checkout.stripe.com https://designer.stormsprinklers.com",
     "frame-ancestors 'none'",
     ...(production ? ["upgrade-insecure-requests"] : []),
   ];

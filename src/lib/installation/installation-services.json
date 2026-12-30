@@ -1,0 +1,137 @@
+{
+  "culinary": [
+    "Culinary Water Connection",
+    "Connect the irrigation main to the culinary water supply and install a stop-and-waste valve.",
+    "water"
+  ],
+  "stop": [
+    "Stop and Waste Installation",
+    "Install the stop-and-waste valve for the secondary irrigation connection.",
+    "water"
+  ],
+  "rp": [
+    "Backflow Device Installation",
+    "Install a Wilkins 375 1\" RPZ backflow device upstream of the zone valves.",
+    "backflow"
+  ],
+  "xl": [
+    "Backflow Device Installation",
+    "Install a Wilkins 375XL 1\" lead-free RPZ backflow device upstream of the zone valves.",
+    "backflow"
+  ],
+  "pvb": [
+    "Backflow Device Installation",
+    "Install a Wilkins 720A 1\" pressure vacuum breaker upstream of the zone valves.",
+    "pvb"
+  ],
+  "filter": [
+    "Filter Installation",
+    "Install a 1\" Amiad 50-mesh Y filter on the secondary water supply.",
+    "filter"
+  ],
+  "system": [
+    "Irrigation System",
+    "Install the zones, valves, pipe, wiring and watering equipment shown on your design. Test and adjust the system.",
+    "system"
+  ],
+  "eight": [
+    "Sprinkler Controller",
+    "Install and program a Rachio Pro 8-Station Smart Controller in its outdoor enclosure.",
+    "controller"
+  ],
+  "sixteen": [
+    "Sprinkler Controller",
+    "Install and program a Rachio Pro 16-Station Smart Controller in its outdoor enclosure.",
+    "controller"
+  ],
+  "hcc": [
+    "Sprinkler Controller",
+    "Install and program a Hunter HCC smart controller with the expansion modules needed for your zones.",
+    "controller-hunter"
+  ],
+  "rachio8": [
+    "Sprinkler Controller",
+    "Install and program a Rachio 8-station smart controller.",
+    "controller"
+  ],
+  "rachio16": [
+    "Sprinkler Controller",
+    "Install and program a Rachio 16-station smart controller.",
+    "controller"
+  ],
+  "phc": [
+    "Sprinkler Controller",
+    "Install and program a Hunter Pro-HC 24-station controller.",
+    "controller-hunter"
+  ],
+  "grade": [
+    "Grading & Site Preparation",
+    "Prepare and shape the agreed landscape areas for installation.",
+    "grade"
+  ],
+  "soil": [
+    "Topsoil",
+    "Supply and spread topsoil in the agreed planting and turf areas.",
+    "soil"
+  ],
+  "sod": [
+    "Sod",
+    "Supply and install sod in the agreed lawn areas.",
+    "sod"
+  ],
+  "gravel_mountain_white_marble": [
+    "Gravel",
+    "Supply and install Mountain White Marble. Size 1.5″ decorative rock.",
+    "gravel_mountain_white_marble"
+  ],
+  "gravel_soma": [
+    "Gravel",
+    "Supply and install Soma (off-white). Size 1.5″ off-white decorative gravel.",
+    "gravel_soma"
+  ],
+  "gravel_south_town_cobble": [
+    "Gravel",
+    "Supply and install South Town Cobble. Orange-brown cobble in 1–1.5″, 2–4″, and 4–6″ sizes.",
+    "gravel_south_town_cobble"
+  ],
+  "gravel_south_town_crushed": [
+    "Gravel",
+    "Supply and install South Town Crushed. Size 1.5″ crushed decorative rock.",
+    "gravel_south_town_crushed"
+  ],
+  "gravel_oak_creek_plum": [
+    "Gravel",
+    "Supply and install Oak Creek Plum. River rocks in 1–1.5″, 2–4″, and 4–6″ sizes.",
+    "gravel_oak_creek_plum"
+  ],
+  "gravel_black_lava_rock": [
+    "Gravel",
+    "Supply and install Black Lava Rock. Size 1/2″ and 1.5″ black lava rock.",
+    "gravel_black_lava_rock"
+  ],
+  "gravel_alaskan_glacier": [
+    "Gravel",
+    "Supply and install Alaskan Glacier. Brown and gray decorative rock, size 2–6″.",
+    "gravel_alaskan_glacier"
+  ],
+  "gravel_earl_grey_gravel": [
+    "Gravel",
+    "Supply and install Earl Grey Gravel. Size 3/4″ and 1.5″ Earl Grey gravel.",
+    "gravel_earl_grey_gravel"
+  ],
+  "mulch_light_brown": [
+    "Mulch",
+    "Supply and install Light Brown Mulch. Natural light brown mulch, sold by the cubic yard.",
+    "mulch_light_brown"
+  ],
+  "mulch_dark_brown": [
+    "Mulch",
+    "Supply and install Dyed Dark Brown Mulch. Dyed dark brown mulch for a rich, finished look.",
+    "mulch_dark_brown"
+  ],
+  "mulch_black": [
+    "Mulch",
+    "Supply and install Dyed Black Mulch. Dyed black mulch for bold contrast in planting beds.",
+    "mulch_black"
+  ]
+}

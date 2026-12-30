@@ -1,10 +1,11 @@
+import {readWork} from "@/lib/installation/work";
 import type { Prisma } from "@prisma/client";
 import {createHash} from "node:crypto";
 import {parseVisitContractorCostItems} from "./job-costs";
 
 export async function materialReview(db:Prisma.TransactionClient, companyId:string, id:string) {
   const visit=await db.visit.findFirstOrThrow({where:{id,companyId},select:{
-    designExportMetadata:true,
+    designExportMetadata:true,estimateId:true,
     lineItems:{orderBy:{id:"asc"},select:{quantity:true,priceBookItem:{select:{
       id:true,type:true,name:true,otherDirectCost:true,category:{select:{companyId:true}},
       serviceMaterials:{select:{materialItemId:true,quantity:true}}
@@ -28,6 +29,11 @@ export async function materialReview(db:Prisma.TransactionClient, companyId:stri
     select:{id:true,name:true,sku:true,unitCost:true,unit:true}});
   const parts=catalog.map(m=>({id:m.id,name:[m.name,m.sku,m.unit].filter(Boolean).join(" · "),
     quantity:Number((quantities.get(m.id)??0).toFixed(5)),unitCost:m.unitCost==null?null:Number(m.unitCost)}));
+  if(visit.estimateId){
+    const work=await readWork(db,companyId,id);
+    work?.budget.parts.forEach((p,index)=>parts.push({id:"design-"+index,
+      name:p.name+(p.unit==="count"?"":" · "+p.unit),quantity:Number(p.quantity.toFixed(5)),unitCost:p.unitCost}));
+  }
   parts.push(...expenses.values());
   for(const m of parseVisitContractorCostItems(visit.designExportMetadata)){
     parts.push({id:"legacy-"+m.id,name:m.name,quantity:m.quantity,unitCost:m.unitCost});

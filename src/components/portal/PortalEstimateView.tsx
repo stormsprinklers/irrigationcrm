@@ -29,6 +29,7 @@ import {
 } from "@/lib/holiday-lighting/lease-commitment";
 
 type LineItem = {
+  sku?:string;imageUrl?:string;
   optionId?: string | null;
   name: string;
   description: string | null;
@@ -879,6 +880,20 @@ export function PortalEstimateView({
           </section>
         ) : null}
 
+        {estimate.lineItems.some(i=>i.sku==="INST-SYSTEM") && <section className="space-y-3">
+          <h2 className="text-lg font-semibold">Installation documents</h2>
+          {displayOptions.filter(o=>estimate.lineItems.some(i=>i.sku==="INST-SYSTEM"&&i.optionId===o.id)).map((o,index)=>
+            <div key={o.id} className="flex flex-wrap gap-3">
+              {(index===0?["plan","coi","guide"]:["plan"]).map(key=>{
+                const query=new URLSearchParams({installationDocument:key,installationOption:o.id,continueAfterVsl:"1"});
+                if(previewToken) query.set("previewToken",previewToken);
+                return <a key={key} className="rounded-md border px-4 py-2 text-sm font-medium" rel="noreferrer"
+                  href={"/api/portal/estimates/"+encodeURIComponent(token)+"?"+query}>
+                  {key==="plan"?"Irrigation design · "+o.label:key==="coi"?"Certificate of insurance":"15 questions to ask an irrigation contractor"} ↓
+                </a>;
+              })}
+            </div>)}
+        </section>}
         {planDetails}
         {(estimate.options?.length ?? 0) > 0 ? (
           <section className="space-y-3">

@@ -172,10 +172,12 @@ export async function POST(request: NextRequest, { params }: Params) {
     let depositDue = 0;
     let assignmentWarning: string | null = null;
     const depositMeta = computeDeferredVisitDeposit(visitTotal, estimate.company);
-    const defaultVisitTitle = defaultEstimateVisitTitle(estimate.designExportMetadata);
+    const installation = lineItems.some(item=>item.id.startsWith("install-line-"));
+    const defaultVisitTitle = installation ? "Irrigation installation" : defaultEstimateVisitTitle(estimate.designExportMetadata);
 
     if (timing === "today") {
-      const linkedVisitId =
+      // Installation must not overwrite the estimate visit or its tracked employee time.
+      const linkedVisitId = installation ? null :
         (typeof body.visitId === "string" && body.visitId) || estimate.visitId || null;
 
       if (linkedVisitId) {
@@ -192,7 +194,7 @@ export async function POST(request: NextRequest, { params }: Params) {
           startAt: new Date(),
           endAt: addHours(new Date(), 2),
           assignedUserIds: [user.id],
-          division: Division.SERVICE,
+          division: installation ? Division.INSTALL : Division.SERVICE,
         });
         if ("error" in created) return badRequestResponse(created.error);
         visitId = created.visitId;
@@ -265,7 +267,7 @@ export async function POST(request: NextRequest, { params }: Params) {
         startAt,
         endAt,
         assignedUserIds,
-        division: (schedule.division as Division) || Division.SERVICE,
+        division: installation ? Division.INSTALL : (schedule.division as Division) || Division.SERVICE,
         serviceAreaId: schedule.serviceAreaId,
         zip: schedule.zip,
         address: schedule.address,

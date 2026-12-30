@@ -21,7 +21,7 @@ const estimateLineItemsInclude = {
   },
   lineItems: {
     orderBy: { sortOrder: "asc" as const },
-    include: { priceBookItem: { select: { type: true } } },
+    include: { priceBookItem: { select: { type: true, sku:true, imageUrl:true } } },
   },
   options: { orderBy: { sortOrder: "asc" as const } },
   discounts: true,

@@ -7,6 +7,7 @@ const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 
 export type MobileAccessClaims = {
   sub: string;
+  sid?: string;
   companyId: string;
   role: string;
   type: "mobile";
@@ -28,6 +29,7 @@ export async function signMobileAccessToken(claims: Omit<MobileAccessClaims, "ty
   const secret = getMobileJwtSecret();
   return new SignJWT({
     companyId: claims.companyId,
+    sid: claims.sid,
     role: claims.role,
     type: "mobile" as const,
   })
@@ -49,7 +51,7 @@ export async function verifyMobileAccessToken(token: string): Promise<MobileAcce
     if (typeof sub !== "string" || typeof companyId !== "string" || typeof role !== "string") {
       return null;
     }
-    return { sub, companyId, role, type: "mobile" };
+    return { sub, companyId, role, type: "mobile", ...(typeof payload.sid === "string" ? {sid:payload.sid} : {}) };
   } catch {
     return null;
   }

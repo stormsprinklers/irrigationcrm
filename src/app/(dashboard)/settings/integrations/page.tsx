@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { InstallationSettings } from "@/components/settings/InstallationSettings";
 import Link from "next/link";
 import { CheckCircle2, AlertCircle, Circle, XCircle, RefreshCw } from "lucide-react";
 import { ContentArea } from "@/components/layout/ContentArea";
@@ -233,6 +234,7 @@ export default function SettingsIntegrationsPage() {
         <p className="text-sm text-muted-foreground">Loading...</p>
       ) : (
         <div className="space-y-6">
+          <InstallationSettings/>
           <div className="rounded-lg border border-border bg-white p-6 space-y-4">
             <div>
               <h2 className="font-medium">Connection status</h2>

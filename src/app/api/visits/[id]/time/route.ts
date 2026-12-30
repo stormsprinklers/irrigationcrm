@@ -1,5 +1,6 @@
 import {materialReview,validateReport} from "@/lib/visits/material-report";
 import { expireEnRouteVisits } from "@/lib/visits/en-route-timeout";
+import {checkClock} from "@/lib/installation/work";
 import { NextRequest, NextResponse } from "next/server";
 import { TimeEventType, VisitStatus } from "@prisma/client";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -151,6 +152,10 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
 
     const error = await prisma.$transaction(async tx=>{
+      if(visit.estimateId){
+        const blocked=await checkClock(tx,user.companyId,id,user.id,type,visit.status);
+        if(blocked)return blocked;
+      }
       const report = type === "FINISH" ? validateReport(await materialReview(tx,user.companyId,id),body.costReport) : null;
       if(type==="FINISH" && !report) return "Review the latest materials and submit a cost report before finishing.";
       const changed = await tx.visit.updateMany({where:{id,companyId:user.companyId,status:visit.status,

@@ -40,6 +40,7 @@ export type PresentOption = {
 };
 
 export type PresentLineItem = {
+  sku?:string;imageUrl?:string;
   optionId?: string | null;
   name: string;
   description: string | null;
@@ -503,10 +504,11 @@ export function EstimateOptionPresentCards({
                       )}
                     >
                       <div className="flex min-w-0 gap-3">
-                        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4C9BC8]/12 text-[#4C9BC8]">
+                        {item.imageUrl ? <img className="h-14 w-14 shrink-0 rounded-lg object-cover" src={item.imageUrl} alt=""/> : <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#4C9BC8]/12 text-[#4C9BC8]">
                           <Icon className="h-4 w-4" aria-hidden="true" />
-                        </span>
+                        </span>}
                         <span>
+                          {item.sku && <small className="text-muted-foreground">{item.sku}</small>}
                           <span className={cn("block text-base font-semibold leading-tight", isDisclaimer && "text-sm font-medium")}>
                             {isDisclaimer ? "Customer-supplied materials disclaimer" : item.name}
                           </span>

@@ -1,4 +1,5 @@
 import NextAuth from "next-auth";
+import { revokeInstallationLeases } from "./installation/revocation";
 import Credentials from "next-auth/providers/credentials";
 import { AuthMfaPurpose } from "@prisma/client";
 import { getAuthSecret } from "@/lib/auth-secret";
@@ -41,6 +42,7 @@ declare module "@auth/core/jwt" {
     trueRole?: string;
     mobileWebExpiresAt?: number;
     authVersion?: number;
+    installationLogin?: string;
   }
 }
 
@@ -142,6 +144,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             account.companyId !== token.companyId || account.role !== token.role) return null;
         return token;
       }
+      // The opaque login reference never leaves the encrypted session cookie.
+      token.installationLogin ??= token.jti ?? crypto.randomUUID();
       if (user) {
         token.id = user.id!;
         token.companyId = user.companyId;
@@ -205,6 +209,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 resourceId: target.id,
                 metadata: { targetCompanyId: target.companyId },
               });
+              if (token.installationLogin) await revokeInstallationLeases(token.installationLogin);
+              token.installationLogin = crypto.randomUUID();
               token.id = target.id;
               token.companyId = target.companyId;
               token.role = target.role;
@@ -267,6 +273,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (token.email) session.user.email = token.email as string;
       if (token.name) session.user.name = token.name as string;
       return session;
+    },
+  },
+  events: {
+    async signOut(message) {
+      if ("token" in message && message.token) {
+        const login = message.token.installationLogin ?? message.token.jti;
+        if (login) await revokeInstallationLeases(login);
+      }
     },
   },
   pages: {

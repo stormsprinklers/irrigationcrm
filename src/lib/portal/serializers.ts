@@ -213,7 +213,7 @@ export function serializePortalEstimate(estimate: {
     unit?: string | null;
     total: { toNumber?: () => number } | number;
     sortOrder: number;
-    priceBookItem?: { type: string } | null;
+    priceBookItem?: { type: string; sku?:string|null;imageUrl?:string|null } | null;
   }>;
   discounts?: Array<{
     optionId?: string | null;
@@ -364,6 +364,7 @@ export function serializePortalEstimate(estimate: {
     unit: item.unit?.trim() || "each",
     total: toNumber(item.total as never),
     sortOrder: item.sortOrder,
+    ...(item.priceBookItem?.sku?.startsWith("INST-") && item.priceBookItem.imageUrl?.startsWith("/installation/") ? {sku:item.priceBookItem.sku,imageUrl:item.priceBookItem.imageUrl} : {}),
     itemType: item.priceBookItem?.type ?? "SERVICE",
   }));
   if (hasHolidayLighting) {

@@ -120,6 +120,7 @@ export async function createInstallVisitFromEstimate(estimateId: string) {
   const startAt = addDays(new Date(), 7);
   const endAt = addDays(startAt, durationDays);
 
+  const installation = estimate.lineItems.some(item=>item.id.startsWith("install-line-"));
   const approvedOption = estimate.selectedOptionId ? await prisma.estimateOption.findFirst({where: {id: estimate.selectedOptionId, estimateId: estimate.id}, select: {letter: true}}) : null;
   const holiday = isHolidayLightingCompany(await prisma.company.findUnique({where: {id: estimate.companyId}})) || (estimate.designExportMetadata as {source?: string} | null)?.source === "holiday-lighting-quote";
   const visit = await prisma.visit.create({
@@ -143,7 +144,8 @@ export async function createInstallVisitFromEstimate(estimateId: string) {
       installDurationDays: durationDays,
       estimateId: estimate.id,
       lineItems: {
-        create: estimate.lineItems.map((item, index) => ({
+        create: estimate.lineItems.filter(item=>!installation || !item.optionId || !estimate.selectedOptionId || item.optionId===estimate.selectedOptionId).map((item, index) => ({
+          ...(installation?{priceBookItemId:item.priceBookItemId}:{}),
           name: item.name,
           description: item.description,
           quantity: item.quantity,

@@ -75,7 +75,7 @@ export async function issueMobileSession(params: {
   const { rawToken, tokenHash } = generateRefreshToken();
   const expiresAt = getRefreshTokenExpiry();
 
-  await prisma.mobileSession.create({
+  const issued = await prisma.mobileSession.create({
     data: {
       userId: params.userId,
       companyId: params.companyId,
@@ -88,6 +88,7 @@ export async function issueMobileSession(params: {
 
   const accessToken = await signMobileAccessToken({
     sub: params.userId,
+    sid: issued.id,
     companyId: params.companyId,
     role: params.role,
   });
@@ -131,25 +132,17 @@ export async function rotateMobileSession(refreshToken: string) {
   const { rawToken, tokenHash: newHash } = generateRefreshToken();
   const expiresAt = getRefreshTokenExpiry();
 
-  await prisma.$transaction([
-    prisma.mobileSession.update({
-      where: { id: session.id },
-      data: { revokedAt: new Date() },
-    }),
-    prisma.mobileSession.create({
-      data: {
-        userId: session.userId,
-        companyId: session.companyId,
-        deviceName: session.deviceName,
-        refreshTokenHash: newHash,
-        expiresAt,
-        lastUsedAt: new Date(),
-      },
-    }),
-  ]);
+  // Consume this exact refresh token once, retaining the revocation handle
+  // used by an in-progress installation even as the access token rotates.
+  const changed = await prisma.mobileSession.updateMany({
+    where: { id: session.id, refreshTokenHash: tokenHash, revokedAt: null, expiresAt:{gt:new Date()} },
+    data: { refreshTokenHash: newHash, expiresAt, lastUsedAt:new Date() },
+  });
+  if (changed.count !== 1) return { error: "Invalid refresh token" as const };
 
   const accessToken = await signMobileAccessToken({
     sub: session.user.id,
+    sid: session.id,
     companyId: session.user.companyId,
     role: session.user.role,
   });

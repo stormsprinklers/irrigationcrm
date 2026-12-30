@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { VisitBillingDialog } from "@/components/invoices/VisitBillingDialog";
 import { CustomerVisitPanel } from "@/components/visits/CustomerVisitPanel";
 import { LineItemsSection } from "@/components/visits/LineItemsSection";
+import { InstallationChecklist } from "./InstallationChecklist";
 import { MaterialReview } from "./MaterialReview";
 import { VisitProfitSection } from "@/components/visits/VisitProfitSection";
 import { VisitJobCostSection } from "@/components/visits/VisitJobCostSection";
@@ -617,6 +618,7 @@ export function VisitDetail({ visitId }: Props) {
             discounts={visit.discounts}
             onUpdated={load}
           />
+          {showJobCosts && <InstallationChecklist key={visit.id} id={visit.id} status={visit.status}/>}
           <VisitChecklistsSection visitId={visit.id} onUpdated={load} />
           <VisitNotesSection
             visitId={visit.id}

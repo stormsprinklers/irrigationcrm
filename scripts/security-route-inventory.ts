@@ -112,7 +112,7 @@ function classify(route: string, source: string): Pick<RouteRow, "audience" | "a
   if (/callback$/.test(route)) {
     return { audience: "oauth-provider", authentication: "oauth-state", reviewPriority: "high" };
   }
-  if (/requireSessionUser|getSessionUser|\bauth\(/.test(source)) {
+  if (/requireSessionUser|getSessionUser|installationUser|\bauth\(/.test(source)) {
     return { audience: "staff", authentication: "staff-session-or-mobile-bearer", reviewPriority: "standard" };
   }
   return { audience: "staff", authentication: "middleware-only-review", reviewPriority: "high" };

@@ -25,7 +25,7 @@ export async function clearNeedsSchedulingForVisit(visitId: string) {
       companyId: visit.companyId,
       needsScheduling: true,
       OR: [
-        { visitId },
+        { visitId, lineItems:{none:{id:{startsWith:"install-line-"}}} },
         ...(visit.estimateId ? [{ id: visit.estimateId }] : []),
       ],
     },
@@ -43,6 +43,8 @@ export async function reconcileNeedsSchedulingEstimates(companyId: string) {
     where: { companyId, needsScheduling: true },
     select: {
       id: true,
+      selectedOptionId:true,
+      lineItems:{where:{id:{startsWith:"install-line-"}},select:{optionId:true}},
       visit: { select: { status: true } },
     },
   });
@@ -60,7 +62,8 @@ export async function reconcileNeedsSchedulingEstimates(companyId: string) {
 
   const scheduledEstimateIds = new Set(
     pending
-      .filter((estimate) => estimate.visit && visitCountsAsScheduled(estimate.visit.status))
+      .filter((estimate) => estimate.visit && visitCountsAsScheduled(estimate.visit.status) &&
+        !estimate.lineItems.some(item=>item.optionId===estimate.selectedOptionId))
       .map((estimate) => estimate.id)
   );
   for (const visit of visitsLinkedByEstimateId) {

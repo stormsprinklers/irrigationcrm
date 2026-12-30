@@ -51,6 +51,7 @@ export type EstimateDTO = {
   visit: { id: string; title: string; startAt: string } | null;
   options: EstimateOptionDTO[];
   lineItems: Array<{
+    sku?:string; imageUrl?:string;
     id: string;
     optionId: string | null;
     name: string;

@@ -6,6 +6,7 @@ import { verifyMobileAccessToken } from "@/lib/mobile-auth/tokens";
 import { effectiveSessionRole, hasValidAdminPreview } from "@/lib/auth/effective-role";
 
 export type SessionUser = {
+  sessionId?: string;
   id: string;
   email: string;
   name: string;
@@ -56,6 +57,7 @@ export async function userFromBearerToken(token: string): Promise<SessionUser | 
     name: user.name,
     companyId: user.companyId,
     role: user.role,
+    ...(claims.sid ? {sessionId:claims.sid} : {}),
   };
 }
 

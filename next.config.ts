@@ -2,6 +2,11 @@ import type { NextConfig } from "next";
 import { buildSecurityHeaders } from "./src/lib/security/headers";
 
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: {
+    "/api/settings/installation": ["./assets/installation/15-questions.pdf"],
+    "/api/estimates/installation": ["./assets/installation/15-questions.pdf"],
+    "/api/integrations/sprinkler": ["./assets/installation/15-questions.pdf"],
+  },
   // Lets CI and local verification place generated output outside synced folders.
   distDir: process.env.NEXT_DIST_DIR?.trim() || ".next",
   async redirects() {
