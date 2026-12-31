@@ -98,11 +98,28 @@ export function InstallationChecklist({id,status}:{id:string;status:string}){
       {report&&<tfoot className="border-t font-semibold">
         <tr><td className="py-2 text-left">Crew labor</td><td>{hours(report.estimated)}</td><td>{hours(report.measured)}</td><td>{money(report.expected)}</td><td>{money(report.actual)}</td></tr>
         <tr><td colSpan={3} className="text-left">Materials</td><td>{money(report.material)}</td><td>{money(report.used)}</td></tr>
+        {!!report.landscape?.length&&<tr><td colSpan={3} className="text-left">Equipment, fuel &amp; disposal</td><td>{money(report.equipment)}</td><td>{money(report.equipmentUsed)}</td></tr>}
         <tr><td colSpan={3} className="text-left">Field cost</td><td>{money(report.total)}</td><td>{money(report.spent)}</td></tr>
         {estimate&&<tr><td className="text-left">Estimate visit</td><td>{hours(estimate.expectedSeconds)}</td><td>{hours(estimate.actualSeconds)}</td><td>{money(expectedCost(estimate.expectedSeconds))}</td><td>{money(expectedCost(estimate.actualSeconds))}</td></tr>}
         <tr><td colSpan={3} className="py-2 text-left">Job cost</td><td>{money(report.jobExpected)}</td><td>{money(report.jobActual)}</td></tr>
       </tfoot>}
     </table></div>
+    {report?.landscape?.length ? <details>
+      <summary className="cursor-pointer font-medium">Landscape costs by step</summary>
+      <div className="mt-3 grid gap-3 lg:grid-cols-3">
+        {report.landscape.map(row=><div key={row.id} className="rounded-lg border p-3">
+          <h3 className="font-semibold">{row.label} · {row.sqft.toLocaleString("en-US")} sq ft</h3>
+          <table className="mt-2 w-full text-right text-xs tabular-nums">
+            <thead><tr><th></th><th>Budget</th><th>Actual</th></tr></thead>
+            <tbody>{([["Materials","materials"],["Labor","labor"],["Equipment, fuel & disposal","equipment"],["Total","total"]] as const)
+              .map(([name,key])=><tr key={key} className={key==="total"?"border-t font-semibold":""}>
+                <td className="py-1 text-left">{name}</td>
+                <td>{money(row.budget[key])}</td><td>{money(row[key])}</td>
+              </tr>)}</tbody>
+          </table>
+        </div>)}
+      </div>
+    </details>:null}
     {report&&<div className="space-y-1 text-xs text-muted-foreground">
       <p>Labor at {money(report.rateCents)} per man-hour. Recorded visit payroll for comparison {money(report.payrollCents)}.</p>
       {report.difference!=null&&<p className="text-sm font-semibold">Field cost {money(Math.abs(report.difference))} {report.difference>0?"over":report.difference<0?"under":"from"} budget.</p>}

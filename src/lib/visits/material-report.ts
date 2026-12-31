@@ -1,3 +1,4 @@
+import {siteAllowances} from "@/lib/installation/budget";
 import {readWork} from "@/lib/installation/work";
 import type { Prisma } from "@prisma/client";
 import {createHash} from "node:crypto";
@@ -31,6 +32,7 @@ export async function materialReview(db:Prisma.TransactionClient, companyId:stri
     quantity:Number((quantities.get(m.id)??0).toFixed(5)),unitCost:m.unitCost==null?null:Number(m.unitCost)}));
   if(visit.estimateId){
     const work=await readWork(db,companyId,id);
+    if(work)parts.push(...siteAllowances(work.budget));
     work?.budget.parts.forEach((p,index)=>parts.push({id:"design-"+index,
       name:p.name+(p.unit==="count"?"":" · "+p.unit),quantity:Number(p.quantity.toFixed(5)),unitCost:p.unitCost}));
   }

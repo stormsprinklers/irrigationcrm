@@ -38,3 +38,10 @@ CREATE TABLE IF NOT EXISTS radar_installation_work (
   events jsonb NOT NULL DEFAULT '[]',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS radar_installation_pricing (
+  company_id text PRIMARY KEY,
+  site_rules jsonb NOT NULL,
+  updated_by text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

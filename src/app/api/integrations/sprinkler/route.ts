@@ -5,7 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { uploadPrivateBlob } from "@/lib/blob/storage";
 import { computeTotals, sumDiscounts, sumLineItems } from "@/lib/visits/totals";
 import { authorize, checkTarget, digest, enabled, opaque } from "@/lib/installation/access";
-import {budgetSchema} from "@/lib/installation/budget";
+import {installationPricing} from "@/lib/installation/pricing";
+import {budgetSchema,matchesSitePricing} from "@/lib/installation/budget";
 import { packageSchema, isDesignSheet } from "@/lib/installation/contract";
 import catalog from "@/lib/installation/installation-services.json";
 
@@ -30,7 +31,7 @@ export async function POST(request:Request) {
         expires_at=now()+interval '2 hours' WHERE digest=${hash} AND phase='launch' AND expires_at>now()`;
       return count===1 ? reply(200,{token}) : reply(409);
     }
-    if(action==="context") return reply(200,context);
+    if(action==="context") return reply(200,{...context,siteRules:await installationPricing(prisma,grant.company_id)});
     if(action==="ping") {
       const updated=await prisma.mobileSession.updateMany({where:session,data:{lastUsedAt:new Date()}});
       return reply(updated.count===1?200:403);
@@ -45,6 +46,7 @@ export async function POST(request:Request) {
        !isDesignSheet(Buffer.from(await plan.arrayBuffer()))) return reply(422);
     const {zones,services}=parsed.data;
     const {company_id:companyId,estimate_id:estimateId,option_id:optionId}=grant;
+    if(!matchesSitePricing(internal.data,services,await installationPricing(prisma,companyId))) return reply(412);
     const coi=await get(access.certificate.blob_url,{access:"private"});
     if(coi?.statusCode!==200 || !coi.stream) return reply(503);
     const insurance=Buffer.from(await new Response(coi.stream).arrayBuffer());
@@ -70,6 +72,7 @@ export async function POST(request:Request) {
       await tx.$queryRaw`SELECT id FROM "EstimateOption" WHERE id=${optionId} FOR UPDATE`;
       const verified=await checkTarget(grant,tx);
       if(!verified || verified.target!==grant.target_hash || verified.certificate.blob_url!==access.certificate.blob_url) throw Error();
+      if(!matchesSitePricing(internal.data,services,await installationPricing(tx,companyId))) throw Error();
       await tx.$executeRaw`INSERT INTO radar_installation_budget(option_id,company_id,estimate_id,budget)
         VALUES(${optionId},${companyId},${estimateId},${JSON.stringify({...internal.data,estimatorId:grant.user_id,sourceVisitId:verified.sourceVisitId})}::jsonb)
         ON CONFLICT(option_id) DO UPDATE SET budget=excluded.budget,created_at=now()`;

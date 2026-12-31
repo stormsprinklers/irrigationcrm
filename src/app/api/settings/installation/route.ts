@@ -1,4 +1,6 @@
 import { installationCompany } from "@/lib/installation/company";
+import {installationPricing} from "@/lib/installation/pricing";
+import {siteRulesSchema} from "@/lib/installation/sitePricing";
 import {randomUUID} from "node:crypto";
 import {del} from "@vercel/blob";
 import {prisma} from "@/lib/prisma";
@@ -12,17 +14,28 @@ async function admin(req:Request){
   return user;
 }
 export async function GET(req:Request){
-  if(!await admin(req)) return new Response(null,{status:403});
+  const user=await admin(req);
+  if(!user) return new Response(null,{status:403});
   const headers={"Cache-Control":"private, no-store"};
   if(new URL(req.url).searchParams.has("guide"))
     return new Response(new Uint8Array(await guide()),{headers:{...headers,"Content-Type":"application/pdf"}});
   const current=await insurance();
-  return Response.json({expires:current?.expires,current:current?.current,approved:current?.approved,revision:await revision()},{headers});
+  const siteRules=await installationPricing(prisma,user.companyId);
+  return Response.json({siteRules,expires:current?.expires,current:current?.current,approved:current?.approved,revision:await revision()},{headers});
 }
 
 export async function POST(req:Request){
   const user=await admin(req);
   if(!user) return new Response(null,{status:403});
+  if(req.headers.get("content-type")?.split(";")[0]==="application/json"){
+    const rules=siteRulesSchema.safeParse(await req.json().catch(()=>null));
+    if(!rules.success)return new Response(null,{status:422});
+    await prisma.$executeRaw`INSERT INTO radar_installation_pricing(company_id,site_rules,updated_by)
+      VALUES(${user.companyId},${JSON.stringify(rules.data)}::jsonb,${user.id})
+      ON CONFLICT(company_id) DO UPDATE SET site_rules=excluded.site_rules,
+      updated_by=excluded.updated_by, updated_at=now()`;
+    return Response.json({ok:true});
+  }
   const form=await req.formData();
   const expires=String(form.get("expires"));
   const file=form.get("coi");

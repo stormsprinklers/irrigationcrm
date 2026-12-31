@@ -1,3 +1,4 @@
+import {siteCosts,siteKeys,siteLabels} from "./sitePricing";
 import { z } from "zod";
 import { type Budget,steps,taskId,materialCents } from "./budget";
 
@@ -27,7 +28,8 @@ export function progress(work:Work,now:number){
       else if(event.action==="correct"){seconds=event.hours!*3600;corrected=true;known=true;}
     }
     if(started)seconds+=Math.max(0,now-started)*crew/1000;
-    return {id:t.id,label:steps[t.id],expectedSeconds:t.seconds,actualSeconds:known?seconds:null,done,
+    const label=t.site ? steps[t.id]+(t.id==="sod"?"":" · 2–3 in")+" · "+t.site.sqft.toLocaleString("en-US")+" sq ft" : steps[t.id];
+    return {id:t.id,label,expectedSeconds:t.seconds,actualSeconds:known?seconds:null,done,
       running:!!started,started,crew,corrected};
   });
   const current=tasks.find(t=>!t.done);
@@ -52,7 +54,7 @@ export function apply(work:Work,input:Command,by:string,at:number,manager:boolea
   return {...input,by,at};
 }
 
-type Part={unitCost:number|null;quantity:number};
+type Part={id?:string;unitCost:number|null;quantity:number};
 export function costSummary(work:Work,p:Progress,actualParts:Part[]|null){
   const rate=work.budget.rateCents;
   const cost=(sec:number|null)=>sec==null?null:Math.round(rate*sec/3600);
@@ -61,13 +63,25 @@ export function costSummary(work:Work,p:Progress,actualParts:Part[]|null){
   const office=p.tasks.find(t=>t.id==="estimate");
   const estimated=sum(field.map(t=>t.expectedSeconds));
   const measured=sum(field.map(t=>t.actualSeconds));
-  const material=materialCents(work.budget.parts);
-  const used=actualParts?materialCents(actualParts):null;
+  const landscape=siteKeys.flatMap(id=>{
+    const task=work.budget.tasks.find(t=>t.id===id);
+    if(!task?.site)return [];
+    const budget=siteCosts(task.site);
+    const actual=(kind:string)=>actualParts?materialCents(actualParts.filter(part=>part.id==="site-"+kind+"-"+id)):null;
+    const materials=actual("materials"),equipment=actual("equipment");
+    const labor=cost(p.tasks.find(t=>t.id===id)?.actualSeconds??null);
+    return [{id,label:siteLabels[id],sqft:task.site.sqft,budget,materials,equipment,labor,
+      total:p.complete?sum([labor,materials,equipment]):null}];
+  });
+  const material=sum([materialCents(work.budget.parts),...landscape.map(row=>row.budget.materials)]);
+  const equipment=sum(landscape.map(row=>row.budget.equipment));
+  const used=actualParts?materialCents(actualParts.filter(part=>!part.id?.startsWith("site-equipment-"))):null;
+  const equipmentUsed=actualParts?materialCents(actualParts.filter(part=>part.id?.startsWith("site-equipment-"))):null;
   const expected=cost(estimated),actual=cost(measured);
-  const total=sum([expected,material]),spent=p.complete?sum([actual,used]):null;
+  const total=sum([expected,material,equipment]),spent=p.complete?sum([actual,used,equipmentUsed]):null;
   const jobExpected=sum([total,cost(office?.expectedSeconds??null)]);
   const jobActual=sum([spent,cost(office?.actualSeconds??null)]);
-  return {jobExpected,jobActual,rateCents:rate,estimated,measured,material,used,expected,actual,total,spent,
+  return {landscape,equipment,equipmentUsed,jobExpected,jobActual,rateCents:rate,estimated,measured,material,used,expected,actual,total,spent,
     difference:spent==null||total==null?null:spent-total,
     corrections:work.events.filter(e=>e.action==="correct").map(e=>({task:steps[e.task],reason:e.reason,hours:e.hours,by:e.by,at:e.at}))};
 }

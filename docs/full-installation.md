@@ -11,11 +11,23 @@ Radar web and iOS open Sprinkler Designer from the services picker for an unsent
 5. In Radar, an administrator opens **Settings → Integrations → Full Installation**, reviews the guide and uploads a general-use PDF certificate with its expiration date. The certificate must be current and approved for residential use. The guide approval is bound to the exact file. Replacement of either document requires review. The certificate blocks new handoffs on its expiration date in Utah. Existing customer estimates retain the attached copies.
 6. Verify a synthetic estimate in staging before a production rollout. Build and sign the iOS app with Xcode and test both the services sheet and legacy estimate picker. A release of the website alone does not update iOS.
 
+## Landscape pricing
+
+In **Settings → Integrations → Full Installation**, administrators can save installed rates, job minimums and private unit costs independently of the insurance certificate. Each service combines its measured areas before applying a single minimum. A zero area creates no charge. Changes are checked on import and never reprice existing jobs. If a price or cost changed, save the design and reopen the draft in Radar to review the new amounts.
+
+| Service | Price/sq ft | Minimum | Materials/sq ft | Labor/sq ft | Equipment, fuel and disposal/sq ft |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Grading and site preparation, 2–3 in | $2.25 | $1,000 | $0 | $0.255 | $1.029 |
+| Topsoil, 2–3 in | $1.50 | $2,000 | $0.288 | $0.21 | $0.25 |
+| Sod | $1.25 | $2,000 | $0.473 | $0.10 | $0 |
+
+The private step budget uses measured square footage at the saved costs. Planned man-hours equal budgeted labor divided by the saved Designer cost per man-hour. Only the installed service price appears on the customer line. The crew sees the area and hours. At closeout, confirm or correct material and equipment quantities. Manager comparisons use those quantities at the saved rates and measured labor time.
+
 ## Staff workflow
 
-Choose the option first, then **Full Installation**. Where coordinates are available the map opens on the service location. Otherwise locate the displayed address. Use the normal design tools. In **Estimate**, review the service prices, select any rock and mulch variants in **Rock & Mulch**, and enter the installed total for each applicable landscape service. Leave other entries blank. Confirm the service location and choose **Add to Radar**. Return to Radar to review the draft. Re-importing replaces Designer installation lines on that option, including earlier manual edits to those generated lines.
+Choose the option first, then **Full Installation**. Where coordinates are available the map opens on the service location. Otherwise locate the displayed address. Use the normal design tools. In **Estimate**, review the service prices from **Landscaping Materials**. Grading, topsoil and sod are automatic. Enter totals for any additional gravel and mulch work in the Radar section. Leave other entries blank. Confirm the service location and choose **Add to Radar**. Return to Radar to review the draft. Re-importing replaces Designer installation lines on that option, including earlier manual edits to those generated lines.
 
-The installed connection, device, and controller prices include their own marked-up equipment, fittings and task time. System pricing includes the remainder of the design and any fractional-cent balance. Optional landscape totals are added once. The CRM creates dedicated inactive manual-price service records with INST- SKUs so existing service-book rates remain unchanged. Imported line prices are staff-entered selling prices. A separate private budget stores cost, quantities and expected task times. Customer services and downloads have no access to these values. Review the installed total before sending.
+The installed connection, device, and controller prices include their own marked-up equipment, fittings and task time. System pricing includes the remainder of the design and any fractional-cent balance. Optional landscape totals are added once. The CRM creates dedicated inactive manual-price service records with INST- SKUs so existing service-book rates remain unchanged. A separate private budget stores cost, quantities and expected task times. Customer services and downloads have no access to these values. Review the installed total before sending.
 
 ## Crew and closeout
 
@@ -24,7 +36,7 @@ An approved Full Installation option opens a separate installation visit, includ
 1. Start the installation visit. One crew lead enters the number of people actively working on the first task, including the lead if applicable, and starts the step.
 2. Apply size changes when workers join or leave. Prior intervals keep the original count. Pause during breaks and overnight. Pausing the visit also pauses the current step. Resume both explicitly. The first person to start or resume controls the running step. A manager can pause for a lead handoff.
 3. Complete each step, then start the next. A connection is required to save changes. Timers run on server timestamps while the screen is locked. Check the status after reconnecting. Concurrent updates are serialized and checked against the last viewed revision.
-4. Review actual materials at Finish. Adjust the suggested takeoff, remove unused items and add extras from the catalog. Landscaping needs a separate installed price, labor estimate and materials allowance for each service. An allowance is a single lump sum. Replace it with actual stock items where possible.
+4. Review actual materials at Finish. Adjust the suggested takeoff, remove unused items and add extras from the catalog. Gravel and mulch each need a separate installed price, labor estimate and materials allowance. An allowance is a single lump sum. Replace it with actual stock items where possible.
 5. Managers see expected and measured man-hours and cost per step on the visit. Corrections on the web require a reason and preserve timer history. Labor uses the saved cost per man-hour for both columns. Recorded visit payroll is a separate comparison and depends on the completeness of Radar's time and pay records. Parts use confirmed quantities at the recorded unit cost. These costs do not reconcile supplier payments. An unpriced item leaves the final cost unavailable.
 
 The checklist belongs to the installation visit. Use Pause and Resume on the same visit across multiple working days. Separate visits for the same estimate do not share a timer. Existing projects without the approved imported option keep Radar's ordinary visit flow.

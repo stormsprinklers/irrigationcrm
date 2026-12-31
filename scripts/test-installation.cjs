@@ -10,7 +10,7 @@ const estimate={id:"e",status:"DRAFT",companyId:"demo",customer:{companyId:"demo
 const file=fs.readFileSync("assets/installation/15-questions.pdf");
 const hash=createHash("sha256").update(file).digest("hex");
 const attachments=[],lines=[{id:"manual",total:10}],book=[];
-let grant,expired=false,allowed=true,total;
+let grant,expired=false,allowed=true,total,savedRules,privateBudget;
 function stub(name,exports){
   const id=require.resolve(name);
   require.cache[id]={loaded:true,id,filename:id,exports};
@@ -34,12 +34,22 @@ const db={
   $transaction:async fn=>Array.isArray(fn)?Promise.all(fn):fn(db),
   $queryRaw:async(parts,...params)=>{
     const sql=parts.join("?");
+    if(sql.includes("FROM radar_installation_pricing")){
+      assert.equal(params[0],"demo");
+      return savedRules?[{site_rules:savedRules}]:[];
+    }
     if(sql.includes("radar_installation_insurance"))return [{guide_hash:hash,current:true,blob_url:"private"}];
     if(sql.includes("SELECT * FROM radar_installation"))return grant?.digest===params[0]&&grant.phase===params[1]?[grant]:[];
     return [];
   },
   $executeRaw:async(parts,...args)=>{
     const sql=parts.join("?");
+    if(sql.includes("INSERT INTO radar_installation_pricing")){
+      assert.equal(args[0],"demo");savedRules=JSON.parse(args[1]);return 1;
+    }
+    if(sql.includes("INSERT INTO radar_installation_budget")){
+      privateBudget=JSON.parse(args[3]);return 1;
+    }
     if(sql.includes("INSERT INTO radar_installation")){
       const [digest,company_id,user_id,session_id,estimate_id,option_id,target_hash]=args;
       grant={phase:"launch",digest,company_id,user_id,session_id,estimate_id,option_id,target_hash};
@@ -89,6 +99,44 @@ test("draft handoff, revocation, replay prevention, option replacement and docum
     assert.equal(lines[1].name,"6 Zone Irrigation System");assert.equal(book[0].sku,"INST-SYSTEM");
     assert.equal(total,100*n+6);
   }
+});
+
+test("administrator changes installation rates without replacing insurance, stale or unbudgeted services cannot import",async()=>{
+  const {GET,POST}=require("../src/app/api/settings/installation/route.ts");
+  const {defaultSiteRules,priceSite,siteSeconds}=require("../src/lib/installation/sitePricing.ts");
+  const rules={...defaultSiteRules,sod:{...defaultSiteRules.sod,price:1.6,minimum:2400}};
+  const url="https://crm.example/api/settings/installation";
+  const save=body=>POST(new Request(url,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}));
+  assert.equal((await save(rules)).status,403);
+  auth.role="ADMIN";
+  try {
+    assert.equal((await save({...rules,soil:{...rules.soil,minimum:-1}})).status,422);
+    assert.equal((await save(rules)).status,200);
+    assert.deepEqual((await (await GET(new Request(url))).json()).siteRules,rules);
+  } finally {auth.role="TECH";}
+  const link=await (await request()).json();
+  const {token}=await (await call("exchange",link.ticket)).json();
+  assert.deepEqual((await (await call("context",token)).json()).siteRules,rules);
+  const form=new FormData();
+  form.set("plan",new Blob([file],{type:"application/pdf"}),"design.pdf");
+  const rows=priceSite(["grade","soil","sod"].map(id=>({id,sqft:1000})),rules);
+  const tasks=[{id:"estimate",seconds:3600},{id:"walkthrough",seconds:7200}];
+  const budget={tasks,parts:[{name:"pipe",unit:"ft",unitCost:1,quantity:100}],rateCents:3000};
+  const services=[{code:"system",cents:200000},...rows.map(({id,cents})=>({code:id,cents}))];
+  const setPrices=()=>form.set("payload",JSON.stringify({zones:3,services,total:services.reduce((a,b)=>a+b.cents,0)}));
+  setPrices();
+  form.set("internal",JSON.stringify(budget));
+  assert.equal((await call("import",token,form)).status,412);
+  tasks.push(...rows.map(({id,site})=>({id,site,seconds:siteSeconds(site,3000)})));
+  form.set("internal",JSON.stringify(budget));
+  services.at(-1).cents=200000;setPrices();
+  assert.equal((await call("import",token,form)).status,412);
+  services.at(-1).cents=240000;setPrices();
+  assert.equal((await call("import",token,form)).status,200);
+  assert.equal(privateBudget.tasks.find(t=>t.id==="grade").site.equipment,1.029);
+  assert.equal(privateBudget.tasks.find(t=>t.id==="soil").seconds,25200);
+  assert.deepEqual(lines.slice(1).map(l=>l.total),[2000,2250,2000,2400]);
+  assert.doesNotMatch(JSON.stringify(lines),/unitCost|materials|labor|equipmentCents|hours|1\.029|0\.288|0\.473|margin/i);
 });
 
 test("a signed web launch follows its login through revocation and rejects other accounts",async()=>{
