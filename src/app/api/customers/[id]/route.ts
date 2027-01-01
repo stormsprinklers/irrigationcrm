@@ -1,4 +1,4 @@
-import { addressFields, addressOf } from "@/lib/customers/service-address";
+import { addressFields } from "@/lib/customers/service-address";
 import { LocationConflict, syncProfileAddress } from "@/lib/customers/service-address-write";
 import { writeStaffAuditLog } from "@/lib/audit/staff-audit";
 import { NextRequest, NextResponse } from "next/server";
@@ -39,6 +39,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
     });
     return NextResponse.json({
       ...serializeCustomer(customer),
+      serviceAddressVersion: 1,
       secondaryEmails: secondaryEmails.map((item) => item.email),
       isContact: await customerIsContact(user.companyId, id),
       canViewCustomerComms: await canAccessFieldCustomerComms(user, id),
@@ -83,14 +84,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         : Boolean(body.marketingSmsOptOut);
 
     const customer = await prisma.$transaction(async tx => {
-      if (addressFields.some(key => body[key] !== undefined)) {
-        const next = addressOf(existing);
-        for (const key of addressFields) {
-          if (body[key] !== undefined) next[key] = body[key] ?? null;
-        }
-        await syncProfileAddress(tx, { companyId: user.companyId, customerId: id },
-          next, body.expectedAddress ?? addressOf(existing));
-      }
+      const addressPatch = addressFields.some(key => body[key] !== undefined)
+        ? await syncProfileAddress(tx, { companyId: user.companyId, customerId: id }, body, body.expectedAddress)
+        : {};
       return tx.customer.update({
         where: { id, companyId: user.companyId },
         data: {
@@ -100,10 +96,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
             : {}),
           ...(body.email !== undefined ? { email: body.email ?? null } : {}),
           ...(body.companyName !== undefined ? { companyName: body.companyName ?? null } : {}),
-          ...(body.address !== undefined ? { address: body.address ?? null } : {}),
-          ...(body.city !== undefined ? { city: body.city ?? null } : {}),
-          ...(body.state !== undefined ? { state: body.state ?? null } : {}),
-          ...(body.zip !== undefined ? { zip: body.zip ?? null } : {}),
+          ...addressPatch,
           ...(body.leadSource !== undefined ? { leadSource: body.leadSource ?? null } : {}),
           ...(body.doNotService !== undefined ? { doNotService: Boolean(body.doNotService) } : {}),
           ...(marketingEmailOptOut !== undefined || body.doNotService === true
@@ -172,6 +165,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     return NextResponse.json({
       ...serializeCustomer(customer),
+      serviceAddressVersion: 1,
       isContact: await customerIsContact(user.companyId, id),
     });
   } catch (error) {

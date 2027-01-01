@@ -97,7 +97,7 @@ test("adding another property preserves the original legacy street", async () =>
 
 test("profile edits create a first property and keep existing site IDs and irrigation data", async () => {
   const { tx, sites } = fixture(empty);
-  await syncProfileAddress(tx, scope, address);
+  await syncProfileAddress(tx, scope, address, empty);
   assert.equal(sites.length, 1);
   const original = { ...first, irrigationZoneCount: 7, designProjectId: "plan" };
   const before = fixture(address, [original]);
@@ -125,7 +125,7 @@ test("promoting an additional site keeps both IDs and updates an aligned custome
 test("separate mailing address and service location never overwrite each other", async () => {
   const mail = { ...address, address: "PO Box 50" };
   const { tx, sites, customer } = fixture(mail, [first]);
-  await syncProfileAddress(tx, scope, { ...mail, address: "PO Box 51" });
+  await syncProfileAddress(tx, scope, { ...mail, address: "PO Box 51" }, mail);
   assert.deepEqual(sites, [first]);
   await editLocation(tx, scope, first.id, second);
   assert.deepEqual(customer, mail);
@@ -136,6 +136,37 @@ test("an unmarked sole site stays primary after another site is added", async ()
   await addLocation(tx, scope, { ...second, name: "Rental", isPrimary: false });
   assert.deepEqual(sites.map(p => p.isPrimary), [true, false]);
   assert.equal(sites[0].id, first.id);
+});
+
+test("old iOS full saves cannot write back a superseded street, even on an address-only customer", async () => {
+  for (const records of [[], [{ ...first, ...second }]]) {
+    const { tx, sites, customer } = fixture(second, records);
+    await assert.rejects(syncProfileAddress(tx, scope, address), LocationConflict);
+    await assert.rejects(syncProfileAddress(tx, scope, { address: address.address }, address), LocationConflict);
+    assert.deepEqual(await syncProfileAddress(tx, scope, second), {});
+    assert.deepEqual(sites, records);
+    assert.deepEqual(customer, second);
+  }
+});
+
+test("iOS partial edits preserve omitted fields and require a complete original snapshot", async () => {
+  const { tx, sites } = fixture(address, [first]);
+  await assert.rejects(syncProfileAddress(tx, scope, second, { address: address.address } as Address), LocationConflict);
+  const patch = await syncProfileAddress(tx, scope, { address: second.address }, address);
+  assert.deepEqual(patch, second);
+  assert.equal(sites[0].id, first.id);
+  assert.equal(sites[0].city, address.city);
+  assert.equal(sites[0].address, second.address);
+});
+
+test("enrollment copies only the locked address and refuses changed or ambiguous sites", async () => {
+  const legacy = fixture(address);
+  await addLocation(legacy.tx, scope, { ...primaryData(address), name: "client", isPrimary: false, latitude: 90 }, true);
+  assert.deepEqual(legacy.sites, [{ ...scope, ...primaryData(address), id: "new-0" }]);
+  const multi = fixture(address, [first, other]);
+  await assert.rejects(addLocation(multi.tx, scope, primaryData(address), true), LocationConflict);
+  await assert.rejects(addLocation(fixture(second).tx, scope, primaryData(address), true), LocationConflict);
+  assert.deepEqual(multi.sites, [first, other]);
 });
 
 test("a stale primary flag cannot undo a newer promotion", async () => {

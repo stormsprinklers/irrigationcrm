@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import {
-  type Address, addressOf, hasAddress, primaryData,
+  type Address, addressFields, addressOf, hasAddress, primaryData,
   sameLocation, serviceLocations, serviceStreet,
 } from "./service-address";
 
@@ -31,24 +31,40 @@ function checkUnique(state: Snapshot, next: Address, except?: string) {
   }
 }
 
-export async function syncProfileAddress(tx: Tx, scope: Scope, next: Address, expected?: Address) {
+export async function syncProfileAddress(tx: Tx, scope: Scope, patch: Partial<Address>, expected?: Address) {
   const state = await lockLocations(tx, scope);
-  if (expected && !sameLocation(expected, state.customer)) throw new LocationConflict(refresh);
-  if (sameLocation(state.customer, next)) return;
+  // Derive partial edits from the locked row. A fresh server read cannot stand in
+  // for the values the user actually saw when opening the editor.
+  const next = addressOf(state.customer);
+  for (const key of addressFields) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    if (value !== null && typeof value !== "string") throw new LocationConflict(refresh);
+    next[key] = value?.trim() || null;
+  }
+  if (sameLocation(state.customer, next)) return {};
+  if (!expected) {
+    throw new LocationConflict("Address changes require a current Radar app. Refresh or update Radar and try again.");
+  }
+  if (!addressFields.every(key => expected[key] === null || typeof expected[key] === "string")
+    || !sameLocation(expected, state.customer)) throw new LocationConflict(refresh);
+  if (serviceStreet(state.customer) && !serviceStreet(next)) {
+    throw new LocationConflict("Keep a street address for the primary service location.");
+  }
   if (!state.sites.length) {
     if (serviceStreet(next)) {
       await tx.customerProperty.create({ data: { ...scope, ...primaryData(next) } });
     }
-    return;
+    return next;
   }
   // Preserve a pre-existing separate mailing address. Never move its data onto a site.
-  if (!state.primary || state.separate || !serviceStreet(state.customer)) return;
-  if (!serviceStreet(next)) throw new LocationConflict("Keep a street address for the primary service location.");
+  if (!state.primary || state.separate || !serviceStreet(state.customer)) return next;
   checkUnique(state, next, state.primary.id);
   await tx.customerProperty.update({
     where: { id: state.primary.id, ...scope },
     data: { ...addressOf(next), latitude: null, longitude: null },
   });
+  return next;
 }
 
 type SiteInput = Address & { name: string; isPrimary: boolean; latitude?: number; longitude?: number };
@@ -61,6 +77,7 @@ export async function addLocation(tx: Tx, scope: Scope, input: SiteInput, ensure
       if (state.sites.length !== 1 || !sameLocation(state.sites[0], input)) throw new LocationConflict(refresh);
       return tx.customerProperty.findFirstOrThrow({ where: { ...scope, id: state.sites[0].id } });
     }
+    return tx.customerProperty.create({ data: { ...scope, ...primaryData(state.customer) } });
   }
   checkUnique(state, input);
   const different = state.addressOnly && !sameLocation(state.customer, input);
