@@ -113,6 +113,7 @@ export function VisitMaintenancePlanSection({ visitId, customerId, propertyId, o
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: "Primary",
+          ensurePrimary: true,
           address: customer.address,
           city: customer.city,
           state: customer.state,

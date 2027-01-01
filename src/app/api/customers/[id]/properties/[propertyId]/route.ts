@@ -1,3 +1,4 @@
+import { editLocation, LocationConflict, lockLocations } from "@/lib/customers/service-address-write";
 import { NextRequest, NextResponse } from "next/server";
 import {
   badRequestResponse,
@@ -24,38 +25,23 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const body = await request.json();
     const name = body.name === undefined ? undefined : String(body.name).trim();
     if (name !== undefined && !name) return badRequestResponse("name is required");
-    const nextIsPrimary =
-      body.isPrimary === undefined ? undefined : existing.isPrimary || Boolean(body.isPrimary);
-
-    const property = await prisma.$transaction(async (tx) => {
-      if (nextIsPrimary && !existing.isPrimary) {
-        await tx.customerProperty.updateMany({
-          where: { customerId: id, companyId: user.companyId },
-          data: { isPrimary: false },
-        });
-      }
-
-      return tx.customerProperty.update({
-        where: { id: propertyId },
-        data: {
-          ...(name !== undefined ? { name } : {}),
-          ...(body.address !== undefined ? { address: body.address ?? null } : {}),
-          ...(body.city !== undefined ? { city: body.city ?? null } : {}),
-          ...(body.state !== undefined ? { state: body.state ?? null } : {}),
-          ...(body.zip !== undefined ? { zip: body.zip ?? null } : {}),
-          ...(body.latitude !== undefined
-            ? { latitude: body.latitude == null ? null : Number(body.latitude) }
-            : {}),
-          ...(body.longitude !== undefined
-            ? { longitude: body.longitude == null ? null : Number(body.longitude) }
-            : {}),
-          ...(nextIsPrimary !== undefined ? { isPrimary: nextIsPrimary } : {}),
-        },
-      });
-    });
+    const property = await prisma.$transaction(tx => editLocation(tx,
+      { companyId: user.companyId, customerId: id }, propertyId,
+      {
+        ...(name !== undefined ? { name } : {}),
+        ...(body.address !== undefined ? { address: body.address ?? null } : {}),
+        ...(body.city !== undefined ? { city: body.city ?? null } : {}),
+        ...(body.state !== undefined ? { state: body.state ?? null } : {}),
+        ...(body.zip !== undefined ? { zip: body.zip ?? null } : {}),
+        ...(body.latitude != null ? { latitude: Number(body.latitude) } : {}),
+        ...(body.longitude != null ? { longitude: Number(body.longitude) } : {}),
+        ...(body.isPrimary !== undefined ? { isPrimary: Boolean(body.isPrimary) } : {}),
+      }, body.expectedAddress, body.expectedPrimary,
+    ));
 
     return NextResponse.json(serializeProperty(property));
-  } catch {
+  } catch (error) {
+    if (error instanceof LocationConflict) return NextResponse.json({ error: error.message }, { status: 409 });
     return unauthorizedResponse();
   }
 }
@@ -73,23 +59,16 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
     await prisma.$transaction(async (tx) => {
-      await tx.customerProperty.delete({ where: { id: existing.id } });
-      if (!existing.isPrimary) return;
-
-      const nextPrimary = await tx.customerProperty.findFirst({
-        where: { customerId: id, companyId: user.companyId },
-        orderBy: { name: "asc" },
-        select: { id: true },
-      });
-      if (nextPrimary) {
-        await tx.customerProperty.update({
-          where: { id: nextPrimary.id },
-          data: { isPrimary: true },
-        });
+      const scope = { companyId: user.companyId, customerId: id };
+      const locations = await lockLocations(tx, scope);
+      if (locations.primary?.id === propertyId || locations.sites.find(p => p.id === propertyId)?.isPrimary) {
+        throw new LocationConflict("Choose another primary service address before deleting this property.");
       }
+      await tx.customerProperty.delete({ where: { ...scope, id: propertyId } });
     });
     return NextResponse.json({ ok: true });
-  } catch {
+  } catch (error) {
+    if (error instanceof LocationConflict) return NextResponse.json({ error: error.message }, { status: 409 });
     return unauthorizedResponse();
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -45,6 +45,7 @@ import {
 import { marketingConsentLabel } from "@/lib/marketing/opt-out";
 import { canViewMaintenancePlansNav } from "@/lib/settings/access";
 import { useIrrigationFeatures, useHolidayLightingFeatures, useMaintenancePlansFeatures } from "@/components/layout/CompanyBrandProvider";
+import { addressFields, addressOf, sameLocation, serviceLocations } from "@/lib/customers/service-address";
 import { buildGoogleMapsUrl, formatCustomerAddress } from "@/lib/customers/maps";
 import { IssueRefundDialog } from "@/components/invoices/IssueRefundDialog";
 import { DeleteInvoiceDialog } from "@/components/invoices/DeleteInvoiceDialog";
@@ -249,6 +250,8 @@ export function CustomerProfile({ customerId }: Props) {
   const canManageProperties = userRole !== "TECH" && userRole !== "INSTALLER";
   const showMaintenance = maintenanceEnabled && canViewMaintenancePlansNav(userRole);
   const [customer, setCustomer] = useState<CustomerDTO | null>(null);
+  const [locationError, setLocationError] = useState(false);
+  const [preparingSite, setPreparingSite] = useState(false);
   const [properties, setProperties] = useState<CustomerPropertyDTO[]>([]);
   const [phones, setPhones] = useState<CustomerPhoneDTO[]>([]);
   const [visits, setVisits] = useState<
@@ -380,9 +383,11 @@ export function CustomerProfile({ customerId }: Props) {
     ]);
 
     if (customerRes.ok) setCustomer(await customerRes.json());
+    setLocationError(!propertiesRes.ok);
     if (propertiesRes.ok) {
       const data = await propertiesRes.json();
-      setProperties(Array.isArray(data) ? data : []);
+      if (Array.isArray(data)) setProperties(data);
+      else setLocationError(true);
     }
     if (phonesRes.ok) {
       const data = await phonesRes.json();
@@ -438,16 +443,22 @@ export function CustomerProfile({ customerId }: Props) {
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
     const payload = draftCustomer ?? customer;
-    if (!payload) return;
+    if (!payload || !customer) return;
+    const patch: Partial<CustomerDTO> & { expectedAddress?: ReturnType<typeof addressOf> } = { ...payload };
+    if (sameLocation(customer, payload)) {
+      for (const field of addressFields) delete patch[field];
+    } else {
+      patch.expectedAddress = addressOf(customer);
+    }
     setSaving(true);
     try {
       const res = await fetch(`/api/customers/${customerId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(patch),
       });
       if (!res.ok) {
-        toast.error("Failed to save customer");
+        toast.error((await res.json().catch(() => null))?.error ?? "Failed to save customer");
         return;
       }
       const updated = await res.json();
@@ -457,6 +468,7 @@ export function CustomerProfile({ customerId }: Props) {
       });
       setDraftCustomer(null);
       setEditMode(false);
+      if (!sameLocation(customer, payload)) await refreshLocations();
       toast.success("Customer updated");
     } finally {
       setSaving(false);
@@ -478,6 +490,46 @@ export function CustomerProfile({ customerId }: Props) {
     router.replace(`/customers/${customer.id}`, { scroll: false });
   }, [startInEdit, customer, router]);
 
+  async function refreshLocations() {
+    try {
+      const [person, sites] = await Promise.all([
+        fetch(`/api/customers/${customerId}`),
+        fetch(`/api/customers/${customerId}/properties`),
+      ]);
+      if (!person.ok || !sites.ok) throw new Error();
+      const list = await sites.json();
+      if (!Array.isArray(list)) throw new Error();
+      setCustomer(await person.json());
+      setProperties(list);
+      setLocationError(false);
+      setVisitPropertyId("");
+    } catch {
+      setLocationError(true);
+      toast.error("Refresh the profile to see the latest service addresses.");
+    }
+  }
+
+  async function ensureSavedProperty() {
+    if (!customer || locationError || !addressOnly || preparingSite) return;
+    setPreparingSite(true);
+    try {
+      const response = await fetch(`/api/customers/${customerId}/properties`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...addressOf(customer), name: "Primary", isPrimary: true, ensurePrimary: true }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.id) throw new Error(data.error ?? "Could not prepare service address.");
+      const site = data as CustomerPropertyDTO;
+      setProperties([site]);
+      return site;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Refresh the profile and try again.");
+    } finally {
+      setPreparingSite(false);
+    }
+  }
+
   async function addVisit(propertyId = visitPropertyId) {
     if (!customer || creatingVisit) return;
     if (customer.doNotService) {
@@ -486,8 +538,13 @@ export function CustomerProfile({ customerId }: Props) {
     }
     setCreatingVisit(true);
     try {
-      const property = properties.find(p => p.id === propertyId) ??
-        (properties.length === 1 ? properties[0] : undefined);
+      if (locationError) {
+        toast.error("Refresh the profile before scheduling.");
+        return;
+      }
+      const property = addressOnly && canManageProperties ? await ensureSavedProperty()
+        : properties.find(p => p.id === propertyId) ?? (properties.length === 1 ? properties[0] : undefined);
+      if (addressOnly && canManageProperties && !property) return;
       if (properties.length > 1 && !property) {
         toast.error("Select a service property for this visit.");
         return;
@@ -508,26 +565,24 @@ export function CustomerProfile({ customerId }: Props) {
 
   const profileCustomer = editMode ? draftCustomer : customer;
   const profileName = splitCustomerName(profileCustomer?.name ?? "");
-  const formattedAddress = customer
-    ? formatCustomerAddress({
-        address: customer.address,
-        city: customer.city,
-        state: customer.state,
-        zip: customer.zip,
-      })
-    : null;
-  const mapsUrl = customer
-    ? buildGoogleMapsUrl({
-        address: customer.address,
-        city: customer.city,
-        state: customer.state,
-        zip: customer.zip,
-      })
-    : null;
+  const { primary, separate, addressOnly, ordered } = serviceLocations(
+    customer ?? { address: null, city: null, state: null, zip: null }, properties,
+  );
+  const hasLocation = addressOnly || properties.length > 0;
+  const mapsUrl = customer && buildGoogleMapsUrl(customer);
+  const formattedAddress = customer && formatCustomerAddress(customer);
+
   async function addProperty(e: React.FormEvent) {
     e.preventDefault();
-    if (!newProperty.name.trim()) return;
-    const payload = { ...newProperty, isPrimary: newProperty.isPrimary || properties.length === 0 };
+    if (!newProperty.address.trim()) {
+      toast.error("Enter the street address for this service location.");
+      return;
+    }
+    const payload = {
+      ...newProperty,
+      name: newProperty.name.trim() || (hasLocation ? "Service address" : "Primary"),
+      isPrimary: newProperty.isPrimary || !hasLocation,
+    };
     setAddingProperty(true);
     try {
       const res = await fetch(`/api/customers/${customerId}/properties`, {
@@ -536,18 +591,13 @@ export function CustomerProfile({ customerId }: Props) {
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        toast.error("Failed to add property");
+        toast.error((await res.json().catch(() => null))?.error ?? "Failed to add property");
         return;
       }
       await res.json().catch(() => null);
       setNewProperty(EMPTY_PROPERTY_FORM);
       setAddPropertyOpen(false);
-      const propsRes = await fetch(`/api/customers/${customerId}/properties`);
-      if (propsRes.ok) {
-        const data = await propsRes.json();
-        const list: CustomerPropertyDTO[] = Array.isArray(data) ? data : [];
-        setProperties(list);
-      }
+      await refreshLocations();
       toast.success("Property added");
     } finally {
       setAddingProperty(false);
@@ -564,7 +614,7 @@ export function CustomerProfile({ customerId }: Props) {
       zip: property.zip ?? "",
       latitude: null,
       longitude: null,
-      isPrimary: property.isPrimary,
+      isPrimary: property.isPrimary || primary?.id === property.id,
     });
   }
 
@@ -578,7 +628,9 @@ export function CustomerProfile({ customerId }: Props) {
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(propertyDraft),
+          body: JSON.stringify({
+            ...propertyDraft, expectedAddress: addressOf(editingProperty), expectedPrimary: editingProperty.isPrimary,
+          }),
         }
       );
       const data = await res.json().catch(() => ({}));
@@ -586,13 +638,7 @@ export function CustomerProfile({ customerId }: Props) {
         toast.error(data.error ?? "Failed to update property");
         return;
       }
-      const updated = data as CustomerPropertyDTO;
-      setProperties((current) =>
-        current.map((property) => {
-          if (property.id === updated.id) return updated;
-          return updated.isPrimary ? { ...property, isPrimary: false } : property;
-        })
-      );
+      await refreshLocations();
       setEditingProperty(null);
       toast.success("Property updated");
     } catch {
@@ -615,13 +661,7 @@ export function CustomerProfile({ customerId }: Props) {
         toast.error(data.error ?? "Failed to delete property");
         return;
       }
-      setProperties((current) => {
-        const next = current.filter((property) => property.id !== propertyPendingDelete.id);
-        if (propertyPendingDelete.isPrimary && next.length > 0) {
-          return next.map((property, index) => ({ ...property, isPrimary: index === 0 }));
-        }
-        return next;
-      });
+      await refreshLocations();
       setPropertyPendingDelete(null);
       toast.success("Property deleted");
     } catch {
@@ -724,34 +764,11 @@ export function CustomerProfile({ customerId }: Props) {
   async function openEnrollModal() {
     if (!customer) return;
 
-    if (properties.length === 0) {
-      const hasAddress = Boolean(customer.address || customer.city || customer.zip);
-      if (!hasAddress) {
-        toast.error("Add a property on the customer profile before enrolling in a plan.");
-        return;
-      }
-
-      const res = await fetch(`/api/customers/${customerId}/properties`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: "Primary",
-          address: customer.address,
-          city: customer.city,
-          state: customer.state,
-          zip: customer.zip,
-          isPrimary: true,
-        }),
-      });
-
-      if (!res.ok) {
-        toast.error("Add a property before enrolling in a plan.");
-        return;
-      }
-
-      const property = await res.json();
-      setProperties([property]);
+    if (locationError || (!properties.length && !addressOnly)) {
+      toast.error("Check the service address before enrolling in a plan.");
+      return;
     }
+    if (addressOnly && !await ensureSavedProperty()) return;
 
     setEnrollOpen(true);
   }
@@ -997,26 +1014,28 @@ export function CustomerProfile({ customerId }: Props) {
                   {customer.secondaryEmails?.length ? (
                     <ProfileDetail label="Secondary emails" value={customer.secondaryEmails.join(", ")} />
                   ) : null}
-                  <div className="sm:col-span-2">
-                    <ProfileDetail
-                      label="Address"
-                      value={formattedAddress}
-                      actions={
-                        mapsUrl ? (
-                          <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-primary" asChild>
-                            <a
-                              href={mapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              aria-label="Open address in Google Maps"
-                            >
-                              <MapPin className="h-4 w-4" />
-                            </a>
-                          </Button>
-                        ) : null
-                      }
-                    />
-                  </div>
+                  {(separate || locationError) && formattedAddress && (
+                    <div className="sm:col-span-2">
+                      <ProfileDetail
+                        label={locationError || !properties.length ? "Saved address" : "Other saved address"}
+                        value={formattedAddress}
+                        actions={
+                          mapsUrl ? (
+                            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0 text-primary" asChild>
+                              <a
+                                href={mapsUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label="Open address in Google Maps"
+                              >
+                                <MapPin className="h-4 w-4" />
+                              </a>
+                            </Button>
+                          ) : null
+                        }
+                      />
+                    </div>
+                  )}
                   <ProfileDetail label="Lead source" value={customer.leadSource} />
                   <div>
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -1120,23 +1139,26 @@ export function CustomerProfile({ customerId }: Props) {
                       }
                     />
                   </div>
-                  <AddressFields
-                    value={{
-                      address: profileCustomer.address ?? "",
-                      city: profileCustomer.city ?? "",
-                      state: profileCustomer.state ?? "",
-                      zip: profileCustomer.zip ?? "",
-                    }}
-                    onChange={(fields) =>
-                      setDraftCustomer({
-                        ...profileCustomer,
-                        address: fields.address || null,
-                        city: fields.city || null,
-                        state: fields.state || null,
-                        zip: fields.zip || null,
-                      })
-                    }
-                  />
+                  {(!properties.length || separate) && !locationError && (
+                    <AddressFields
+                      addressLabel={separate ? "Saved address" : "Service address"}
+                      value={{
+                        address: profileCustomer.address ?? "",
+                        city: profileCustomer.city ?? "",
+                        state: profileCustomer.state ?? "",
+                        zip: profileCustomer.zip ?? "",
+                      }}
+                      onChange={(fields) =>
+                        setDraftCustomer({
+                          ...profileCustomer,
+                          address: fields.address || null,
+                          city: fields.city || null,
+                          state: fields.state || null,
+                          zip: fields.zip || null,
+                        })
+                      }
+                    />
+                  )}
                   <div>
                     <label className="mb-1 block text-sm font-medium">Lead source</label>
                     <Input
@@ -1293,7 +1315,9 @@ export function CustomerProfile({ customerId }: Props) {
           </Card>
           <Card>
             <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
-              <CardTitle className="text-base">Properties</CardTitle>
+              <CardTitle className="text-base">
+                {properties.length > 1 && !primary ? "Service Addresses" : "Service Address"}
+              </CardTitle>
               <div className="flex flex-wrap gap-2">
                 {holidayEnabled ? (
                   <Button type="button" size="sm" variant="outline" asChild>
@@ -1302,123 +1326,159 @@ export function CustomerProfile({ customerId }: Props) {
                     </Link>
                   </Button>
                 ) : null}
-                {canManageProperties ? (
-                  <Button type="button" size="sm" onClick={() => setAddPropertyOpen(true)}>
+                {canManageProperties && !locationError && !editMode ? (
+                  <Button type="button" size="sm" variant={hasLocation ? "outline" : "default"}
+                    onClick={() => {
+                      setNewProperty(EMPTY_PROPERTY_FORM);
+                      setAddPropertyOpen(true);
+                    }}>
                     <Plus className="h-4 w-4" />
-                    Add property
+                    {hasLocation ? "Add another property" : "Add service address"}
                   </Button>
                 ) : null}
               </div>
             </CardHeader>
             <CardContent>
-              {properties.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {irrigationEnabled
-                    ? "No properties yet. Add one to manage irrigation, Rachio, and service locations."
-                    : "No properties yet. Add one to manage service locations."}
-                </p>
+              {locationError ? (
+                <p role="alert">Service addresses could not be loaded. Refresh the profile to try again.</p>
+              ) : addressOnly ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <a className="font-medium hover:underline" href={mapsUrl ?? undefined} target="_blank" rel="noopener noreferrer">
+                      {formattedAddress}
+                    </a>
+                    {canManageProperties && !editMode && (
+                      <Button size="icon" variant="ghost" aria-label="Edit service address" onClick={startEditing}>
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => void addVisit()}
+                      disabled={creatingVisit || preparingSite || editMode}>
+                      <Plus className="h-4 w-4" /> Add visit here
+                    </Button>
+                    {irrigationEnabled && canManageProperties && (
+                      <Button type="button" variant="outline" size="sm" disabled={preparingSite || editMode}
+                        onClick={async () => {
+                          const site = await ensureSavedProperty();
+                          if (site) setPropertyExpanded(site.id, true);
+                        }}>
+                        Set up irrigation
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ) : !properties.length ? (
+                <p className="text-sm text-muted-foreground">No service address on file.</p>
               ) : (
                 <div className="space-y-3">
-                  {properties.map((property) => (
-                    <div
-                      key={property.id}
-                      id={`property-${property.id}`}
-                      className="relative scroll-mt-6 rounded-md border"
-                    >
-                      <details
-                        className="group"
-                        open={expandedPropertyIds.has(property.id)}
-                        onToggle={(event) =>
-                          setPropertyExpanded(property.id, event.currentTarget.open)
-                        }
+                  {separate && (
+                    <p className="text-sm text-muted-foreground">The customer has a different saved address. Confirm the service location before scheduling.</p>
+                  )}
+                  {!primary && <p className="text-sm">Choose a primary address by editing a property.</p>}
+                  {ordered.map((property, index) => (
+                    <Fragment key={property.id}>
+                      {primary && index === 1 && <h3 className="pt-3 text-base font-semibold">Additional Properties</h3>}
+                      <div
+                        id={`property-${property.id}`}
+                        className="relative scroll-mt-6 rounded-md border"
                       >
-                        <summary className="flex cursor-pointer list-none items-start gap-3 p-4 pr-24 marker:hidden">
-                          <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
-                          <div className="min-w-0">
-                            <div className="font-medium">
-                              {property.name}
-                              {property.isPrimary ? (
-                                <Badge variant="outline" className="ml-2">
-                                  Primary
-                                </Badge>
+                        <details
+                          className="group"
+                          open={expandedPropertyIds.has(property.id)}
+                          onToggle={(event) =>
+                            setPropertyExpanded(property.id, event.currentTarget.open)
+                          }
+                        >
+                          <summary className="flex cursor-pointer list-none items-start gap-3 p-4 pr-24 marker:hidden">
+                            <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 transition-transform group-open:rotate-180" />
+                            <div className="min-w-0">
+                              <div className="font-medium">
+                                {formatCustomerAddress(property) || property.name}
+                                {primary?.id === property.id && properties.length > 1 ? (
+                                  <Badge variant="outline" className="ml-2">
+                                    Primary
+                                  </Badge>
+                                ) : null}
+                              </div>
+                              {!["Primary", "Imported property", "Service address"].includes(property.name) && formatCustomerAddress(property) && (
+                                <p className="mt-1 text-sm text-muted-foreground">{property.name}</p>
+                              )}
+                            </div>
+                          </summary>
+
+                          {expandedPropertyIds.has(property.id) ? (
+                            <div className="space-y-4 border-t p-4">
+                              <CustomerPropertyMap
+                                title={`${property.name} location`}
+                                location={property}
+                              />
+                              {irrigationEnabled ? (
+                                <>
+                                  <PropertyIrrigationSummary
+                                    zoneCount={property.irrigationZoneCount}
+                                    shutoffValveLocation={property.shutoffValveLocation}
+                                    controllerLocation={property.controllerLocation}
+                                    irrigationMapStatus={property.irrigationMapStatus}
+                                  />
+                                  <RachioPropertyPanel
+                                    customerId={customerId}
+                                    propertyId={property.id}
+                                    propertyName={property.name}
+                                  />
+                                  <PropertyIrrigationWizard
+                                    customerId={customerId}
+                                    propertyId={property.id}
+                                  />
+                                </>
+                              ) : null}
+                              {irrigationEnabled &&
+                              property.designProjectId &&
+                              process.env.NEXT_PUBLIC_DESIGN_URL ? (
+                                <a
+                                  href={`${process.env.NEXT_PUBLIC_DESIGN_URL.replace(/\/$/, "")}/projects/${property.designProjectId}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-sm text-primary underline"
+                                >
+                                  Open design project
+                                </a>
                               ) : null}
                             </div>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                              {formatCustomerAddress(property) ?? "No address on file"}
-                            </p>
-                          </div>
-                        </summary>
+                          ) : null}
+                        </details>
+                        <Button type="button" variant="outline" size="sm" className="mb-3 ml-3"
+                          onClick={() => void addVisit(property.id)} disabled={creatingVisit}>
+                          <Plus className="h-4 w-4" /> Add visit here
+                        </Button>
 
-                        {expandedPropertyIds.has(property.id) ? (
-                          <div className="space-y-4 border-t p-4">
-                            <CustomerPropertyMap
-                              title={`${property.name} location`}
-                              location={property}
-                            />
-                            {irrigationEnabled ? (
-                              <>
-                                <PropertyIrrigationSummary
-                                  zoneCount={property.irrigationZoneCount}
-                                  shutoffValveLocation={property.shutoffValveLocation}
-                                  controllerLocation={property.controllerLocation}
-                                  irrigationMapStatus={property.irrigationMapStatus}
-                                />
-                                <RachioPropertyPanel
-                                  customerId={customerId}
-                                  propertyId={property.id}
-                                  propertyName={property.name}
-                                />
-                                <PropertyIrrigationWizard
-                                  customerId={customerId}
-                                  propertyId={property.id}
-                                />
-                              </>
-                            ) : null}
-                            {irrigationEnabled &&
-                            property.designProjectId &&
-                            process.env.NEXT_PUBLIC_DESIGN_URL ? (
-                              <a
-                                href={`${process.env.NEXT_PUBLIC_DESIGN_URL.replace(/\/$/, "")}/projects/${property.designProjectId}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-sm text-primary underline"
-                              >
-                                Open design project
-                              </a>
-                            ) : null}
+                        {canManageProperties && !editMode ? (
+                          <div className="absolute right-2 top-2 flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              aria-label={`Edit ${formatCustomerAddress(property) || property.name}`}
+                              onClick={() => startEditingProperty(property)}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            {primary?.id !== property.id && !property.isPrimary && <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-destructive hover:text-destructive"
+                              aria-label={`Delete ${formatCustomerAddress(property) || property.name}`}
+                              onClick={() => setPropertyPendingDelete(property)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>}
                           </div>
                         ) : null}
-                      </details>
-                      <Button type="button" variant="outline" size="sm" className="mb-3 ml-3"
-                        onClick={() => void addVisit(property.id)} disabled={creatingVisit}>
-                        <Plus className="h-4 w-4" /> Add visit here
-                      </Button>
-
-                      {canManageProperties ? (
-                        <div className="absolute right-2 top-2 flex items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
-                            aria-label={`Edit ${property.name}`}
-                            onClick={() => startEditingProperty(property)}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-destructive hover:text-destructive"
-                            aria-label={`Delete ${property.name}`}
-                            onClick={() => setPropertyPendingDelete(property)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      ) : null}
-                    </div>
+                      </div>
+                    </Fragment>
                   ))}
                 </div>
               )}
@@ -1457,7 +1517,7 @@ export function CustomerProfile({ customerId }: Props) {
                 </option>)}
               </select>
             )}
-            <Button type="button" onClick={() => void addVisit()} disabled={creatingVisit || (properties.length > 1 && !visitPropertyId)}>
+            <Button type="button" onClick={() => void addVisit()} disabled={locationError || creatingVisit || preparingSite || (properties.length > 1 && !visitPropertyId)}>
               <Plus className="h-4 w-4" />
               {creatingVisit ? "Creating…" : "Add visit"}
             </Button>
@@ -1824,7 +1884,7 @@ export function CustomerProfile({ customerId }: Props) {
           />
           <div className="relative z-10 w-full max-w-lg rounded-lg border bg-background shadow-lg">
             <div className="flex items-center justify-between border-b px-4 py-3">
-              <h2 className="font-semibold">Add property</h2>
+              <h2 className="font-semibold">{hasLocation ? "Add another property" : "Add service address"}</h2>
               <Button
                 type="button"
                 variant="ghost"
@@ -1839,25 +1899,24 @@ export function CustomerProfile({ customerId }: Props) {
               <Input
                 value={newProperty.name}
                 onChange={(e) => setNewProperty({ ...newProperty, name: e.target.value })}
-                placeholder="Property name"
-                required
+                placeholder="Location name (optional)"
                 className="sm:col-span-2"
                 autoFocus
               />
               <AddressFields
-                addressLabel="Property address"
+                addressLabel="Service address"
                 value={newProperty}
                 onChange={(fields) => setNewProperty((prev) => ({ ...prev, ...fields }))}
               />
               <label className="flex items-center gap-2 text-sm sm:col-span-2">
                 <Checkbox
-                  checked={newProperty.isPrimary || properties.length === 0}
-                  disabled={properties.length === 0}
+                  checked={newProperty.isPrimary || !hasLocation}
+                  disabled={!hasLocation}
                   onCheckedChange={(checked) =>
                     setNewProperty((current) => ({ ...current, isPrimary: Boolean(checked) }))
                   }
                 />
-                Primary property
+                Primary service address
               </label>
               <div className="flex justify-end gap-2 sm:col-span-2">
                 <Button
@@ -1869,7 +1928,7 @@ export function CustomerProfile({ customerId }: Props) {
                   Cancel
                 </Button>
                 <Button type="submit" disabled={addingProperty}>
-                  {addingProperty ? "Adding…" : "Add property"}
+                  {addingProperty ? "Adding…" : hasLocation ? "Add property" : "Save service address"}
                 </Button>
               </div>
             </form>
@@ -1899,6 +1958,9 @@ export function CustomerProfile({ customerId }: Props) {
               </Button>
             </div>
             <form onSubmit={saveProperty} className="grid gap-3 p-4 sm:grid-cols-2">
+              <p className="text-sm text-muted-foreground sm:col-span-2">
+                Correct this location here. For a different site, add another property to keep the original service history.
+              </p>
               <Input
                 value={propertyDraft.name}
                 onChange={(e) =>
@@ -1910,7 +1972,7 @@ export function CustomerProfile({ customerId }: Props) {
                 autoFocus
               />
               <AddressFields
-                addressLabel="Property address"
+                addressLabel="Service address"
                 value={propertyDraft}
                 onChange={(fields) =>
                   setPropertyDraft((current) => ({ ...current, ...fields }))
@@ -1919,7 +1981,7 @@ export function CustomerProfile({ customerId }: Props) {
               <label className="flex items-center gap-2 text-sm sm:col-span-2">
                 <Checkbox
                   checked={propertyDraft.isPrimary}
-                  disabled={editingProperty.isPrimary}
+                  disabled={editingProperty.isPrimary || editingProperty.id === primary?.id}
                   onCheckedChange={(checked) =>
                     setPropertyDraft((current) => ({
                       ...current,
