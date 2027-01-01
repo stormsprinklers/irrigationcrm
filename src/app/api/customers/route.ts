@@ -1,3 +1,4 @@
+import { primaryData, serviceStreet } from "@/lib/customers/service-address";
 import { NextRequest, NextResponse } from "next/server";
 import { forbiddenForFieldRole, badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { countCustomers, getCustomerForCompany, listCustomers, serializeCustomer } from "@/lib/customers/queries";
@@ -64,6 +65,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const location = {
+      address: body.address ?? null, city: body.city ?? null,
+      state: body.state ?? null, zip: body.zip ?? null,
+    };
     const customer = await prisma.customer.create({
       data: {
         companyId: user.companyId,
@@ -71,10 +76,10 @@ export async function POST(request: NextRequest) {
         phone,
         email,
         companyName: body.companyName ?? null,
-        address: body.address ?? null,
-        city: body.city ?? null,
-        state: body.state ?? null,
-        zip: body.zip ?? null,
+        ...location,
+        ...(serviceStreet(location) ? {
+          properties: { create: { companyId: user.companyId, ...primaryData(location) } },
+        } : {}),
         leadSource: body.leadSource ?? null,
       },
       include: {

@@ -1,3 +1,5 @@
+import { addressFields } from "@/lib/customers/service-address";
+import { LocationConflict, syncProfileAddress } from "@/lib/customers/service-address-write";
 import { writeStaffAuditLog } from "@/lib/audit/staff-audit";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -37,6 +39,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
     });
     return NextResponse.json({
       ...serializeCustomer(customer),
+      serviceAddressVersion: 1,
       secondaryEmails: secondaryEmails.map((item) => item.email),
       isContact: await customerIsContact(user.companyId, id),
       canViewCustomerComms: await canAccessFieldCustomerComms(user, id),
@@ -80,49 +83,51 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         ? undefined
         : Boolean(body.marketingSmsOptOut);
 
-    const customer = await prisma.customer.update({
-      where: { id },
-      data: {
-        ...(body.name !== undefined ? { name: String(body.name) } : {}),
-        ...(body.phone !== undefined
-          ? { phone: body.phone ? normalizePhone(String(body.phone)) : null }
-          : {}),
-        ...(body.email !== undefined ? { email: body.email ?? null } : {}),
-        ...(body.companyName !== undefined ? { companyName: body.companyName ?? null } : {}),
-        ...(body.address !== undefined ? { address: body.address ?? null } : {}),
-        ...(body.city !== undefined ? { city: body.city ?? null } : {}),
-        ...(body.state !== undefined ? { state: body.state ?? null } : {}),
-        ...(body.zip !== undefined ? { zip: body.zip ?? null } : {}),
-        ...(body.leadSource !== undefined ? { leadSource: body.leadSource ?? null } : {}),
-        ...(body.doNotService !== undefined ? { doNotService: Boolean(body.doNotService) } : {}),
-        ...(marketingEmailOptOut !== undefined || body.doNotService === true
-          ? { marketingEmailOptOut: body.doNotService === true || marketingEmailOptOut === true }
-          : {}),
-        ...(marketingSmsOptOut !== undefined || body.doNotService === true
-          ? { marketingSmsOptOut: body.doNotService === true || marketingSmsOptOut === true }
-          : {}),
-        ...(body.appointmentReminderEmailOptOut !== undefined
-          || body.doNotService === true
-          ? { appointmentReminderEmailOptOut: body.doNotService === true || Boolean(body.appointmentReminderEmailOptOut) }
-          : {}),
-        ...(body.appointmentReminderSmsOptOut !== undefined
-          || body.doNotService === true
-          ? { appointmentReminderSmsOptOut: body.doNotService === true || Boolean(body.appointmentReminderSmsOptOut) }
-          : {}),
-        ...(body.tags !== undefined
-          ? {
-              tags: Array.isArray(body.tags)
-                ? body.tags.map((t: unknown) => String(t).trim()).filter(Boolean)
-                : [],
-            }
-          : {}),
-        ...(body.status !== undefined && canManageCustomers(user.role)
-          ? { status: body.status === "ARCHIVED" ? "ARCHIVED" : "ACTIVE" }
-          : {}),
-      },
-      include: {
-        _count: { select: { properties: true, visits: true, estimates: true, invoices: true } },
-      },
+    const customer = await prisma.$transaction(async tx => {
+      const addressPatch = addressFields.some(key => body[key] !== undefined)
+        ? await syncProfileAddress(tx, { companyId: user.companyId, customerId: id }, body, body.expectedAddress)
+        : {};
+      return tx.customer.update({
+        where: { id, companyId: user.companyId },
+        data: {
+          ...(body.name !== undefined ? { name: String(body.name) } : {}),
+          ...(body.phone !== undefined
+            ? { phone: body.phone ? normalizePhone(String(body.phone)) : null }
+            : {}),
+          ...(body.email !== undefined ? { email: body.email ?? null } : {}),
+          ...(body.companyName !== undefined ? { companyName: body.companyName ?? null } : {}),
+          ...addressPatch,
+          ...(body.leadSource !== undefined ? { leadSource: body.leadSource ?? null } : {}),
+          ...(body.doNotService !== undefined ? { doNotService: Boolean(body.doNotService) } : {}),
+          ...(marketingEmailOptOut !== undefined || body.doNotService === true
+            ? { marketingEmailOptOut: body.doNotService === true || marketingEmailOptOut === true }
+            : {}),
+          ...(marketingSmsOptOut !== undefined || body.doNotService === true
+            ? { marketingSmsOptOut: body.doNotService === true || marketingSmsOptOut === true }
+            : {}),
+          ...(body.appointmentReminderEmailOptOut !== undefined
+            || body.doNotService === true
+            ? { appointmentReminderEmailOptOut: body.doNotService === true || Boolean(body.appointmentReminderEmailOptOut) }
+            : {}),
+          ...(body.appointmentReminderSmsOptOut !== undefined
+            || body.doNotService === true
+            ? { appointmentReminderSmsOptOut: body.doNotService === true || Boolean(body.appointmentReminderSmsOptOut) }
+            : {}),
+          ...(body.tags !== undefined
+            ? {
+                tags: Array.isArray(body.tags)
+                  ? body.tags.map((t: unknown) => String(t).trim()).filter(Boolean)
+                  : [],
+              }
+            : {}),
+          ...(body.status !== undefined && canManageCustomers(user.role)
+            ? { status: body.status === "ARCHIVED" ? "ARCHIVED" : "ACTIVE" }
+            : {}),
+        },
+        include: {
+          _count: { select: { properties: true, visits: true, estimates: true, invoices: true } },
+        },
+      });
     });
 
     const changed = (["name","address","city","state","zip","phone","email","status","doNotService",
@@ -160,9 +165,11 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 
     return NextResponse.json({
       ...serializeCustomer(customer),
+      serviceAddressVersion: 1,
       isContact: await customerIsContact(user.companyId, id),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof LocationConflict) return NextResponse.json({ error: error.message }, { status: 409 });
     return unauthorizedResponse();
   }
 }

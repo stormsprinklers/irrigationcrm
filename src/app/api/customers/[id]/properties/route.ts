@@ -1,3 +1,4 @@
+import { addLocation, LocationConflict } from "@/lib/customers/service-address-write";
 import { NextRequest, NextResponse } from "next/server";
 import { forbiddenForFieldRole, badRequestResponse, forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { listCustomerProperties, serializeProperty } from "@/lib/customers/queries";
@@ -37,17 +38,9 @@ export async function POST(request: NextRequest, { params }: Params) {
     const body = await request.json();
     if (!body.name?.trim()) return badRequestResponse("name is required");
 
-    if (body.isPrimary) {
-      await prisma.customerProperty.updateMany({
-        where: { customerId: id, companyId: user.companyId },
-        data: { isPrimary: false },
-      });
-    }
-
-    const property = await prisma.customerProperty.create({
-      data: {
-        companyId: user.companyId,
-        customerId: id,
+    const property = await prisma.$transaction(tx => addLocation(tx,
+      { companyId: user.companyId, customerId: id },
+      {
         name: String(body.name).trim(),
         address: body.address ?? null,
         city: body.city ?? null,
@@ -57,10 +50,12 @@ export async function POST(request: NextRequest, { params }: Params) {
         ...(body.longitude != null ? { longitude: Number(body.longitude) } : {}),
         isPrimary: Boolean(body.isPrimary),
       },
-    });
+      body.ensurePrimary === true,
+    ));
 
     return NextResponse.json(serializeProperty(property), { status: 201 });
-  } catch {
+  } catch (error) {
+    if (error instanceof LocationConflict) return NextResponse.json({ error: error.message }, { status: 409 });
     return unauthorizedResponse();
   }
 }
