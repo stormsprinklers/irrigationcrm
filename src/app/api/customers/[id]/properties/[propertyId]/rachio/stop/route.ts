@@ -1,3 +1,4 @@
+import { canAccessFieldCustomerComms } from "@/lib/field/access";
 import { NextResponse } from "next/server";
 import { forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { isFieldRole } from "@/lib/employees";
@@ -11,6 +12,9 @@ export async function PUT(_request: Request, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id: customerId, propertyId } = await params;
+    if (!(await canAccessFieldCustomerComms(user, customerId))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
 
     if (isFieldRole(user.role)) {
       const allowed = await canAccessPropertyAsField(user, customerId, propertyId);

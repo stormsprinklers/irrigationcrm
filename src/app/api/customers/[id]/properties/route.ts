@@ -1,3 +1,4 @@
+import { canAccessFieldCustomerComms } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { forbiddenForFieldRole, badRequestResponse, forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { listCustomerProperties, serializeProperty } from "@/lib/customers/queries";
@@ -13,6 +14,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     if (!(await assertCustomer(user.companyId, id))) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

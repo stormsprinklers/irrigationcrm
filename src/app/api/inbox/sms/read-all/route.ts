@@ -1,4 +1,5 @@
 import { Channel, MessageDirection, Prisma, Scope } from "@prisma/client";
+import { fieldHistoryWindow } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import {
   badRequestResponse,
@@ -36,6 +37,7 @@ export async function POST(request: NextRequest) {
 
     const result = await prisma.message.updateMany({
       where: {
+        sentAt: fieldCommsWhere ? fieldHistoryWindow(user) : undefined,
         direction: MessageDirection.INBOUND,
         readAt: null,
         NOT: { body: { startsWith: WEBSITE_FORM_SMS_BODY_STARTS_WITH } },

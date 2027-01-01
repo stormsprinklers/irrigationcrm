@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { forbiddenForFieldRole, badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
+import { fieldCustomerCommsWhere } from "@/lib/field/access";
 import { countCustomers, getCustomerForCompany, listCustomers, serializeCustomer } from "@/lib/customers/queries";
 import { parseCustomerRecordSegment } from "@/lib/customers/lifetime-value";
 import { findCustomerByContact } from "@/lib/inbox/customer-lookup";
@@ -11,6 +12,7 @@ export async function GET(request: NextRequest) {
     const user = await requireSessionUser();
     const { searchParams } = request.nextUrl;
     const filters = {
+      eligibleIds: (await fieldCustomerCommsWhere(user))?.customerId.in,
       search: searchParams.get("search") ?? undefined,
       city: searchParams.get("city") ?? undefined,
       zip: searchParams.get("zip") ?? undefined,

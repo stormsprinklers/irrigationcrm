@@ -38,9 +38,9 @@ export async function GET(request: NextRequest) {
 
     // Field roles must not see company-wide board; force assignee scope.
     if (isFieldRole(user.role)) {
-      const { fieldVisitAssigneeWhere } = await import("@/lib/field/access");
+      const { fieldScheduleWhere } = await import("@/lib/field/access");
       const { serializeVisits, visitInclude } = await import("@/lib/visits/queries");
-      const assigneeWhere = await fieldVisitAssigneeWhere(user.companyId, user.id);
+      const assigneeWhere = await fieldScheduleWhere(user);
       const visits = await prisma.visit.findMany({
         where: {
           ...assigneeWhere,

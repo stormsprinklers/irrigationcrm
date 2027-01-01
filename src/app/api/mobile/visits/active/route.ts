@@ -2,7 +2,7 @@ import { expireEnRouteVisits } from "@/lib/visits/en-route-timeout";
 import { NextResponse } from "next/server";
 import { VisitStatus } from "@prisma/client";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
-import { fieldVisitAssigneeWhere } from "@/lib/field/access";
+import { fieldScheduleWhere } from "@/lib/field/access";
 import { prisma } from "@/lib/prisma";
 import { serializeVisitDetail, visitDetailInclude } from "@/lib/visits/queries";
 
@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   try {
     const user = await requireSessionUser(request);
     await expireEnRouteVisits(user.companyId);
-    const assigneeWhere = await fieldVisitAssigneeWhere(user.companyId, user.id);
+    const assigneeWhere = await fieldScheduleWhere(user);
     const visit = await prisma.visit.findFirst({
       where: {
         ...assigneeWhere,

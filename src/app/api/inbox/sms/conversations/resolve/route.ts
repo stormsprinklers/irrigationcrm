@@ -1,3 +1,4 @@
+import { fieldHistoryWindow } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { Channel, Scope } from "@prisma/client";
 import {
@@ -50,7 +51,7 @@ export async function GET(request: NextRequest) {
       orderBy: { lastMessageAt: "desc" },
       include: {
         customer: { select: { id: true, name: true, phone: true, email: true } },
-        messages: { orderBy: { sentAt: "desc" }, take: 1 },
+        messages: { where: { sentAt: fieldHistoryWindow(user) }, orderBy: { sentAt: "desc" }, take: 1 },
       },
     });
 

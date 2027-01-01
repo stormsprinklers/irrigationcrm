@@ -28,8 +28,8 @@ export async function GET(request: NextRequest) {
     let extraWhere;
     const { isFieldRole } = await import("@/lib/employees");
     if (isFieldRole(user.role)) {
-      const { fieldVisitAssigneeWhere } = await import("@/lib/field/access");
-      extraWhere = await fieldVisitAssigneeWhere(user.companyId, user.id);
+      const { fieldScheduleWhere } = await import("@/lib/field/access");
+      extraWhere = await fieldScheduleWhere(user);
     }
     const summary = await getScheduleSummary(
       user.companyId,

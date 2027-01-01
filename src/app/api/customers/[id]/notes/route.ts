@@ -1,3 +1,4 @@
+import { canAccessFieldCustomerComms } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
@@ -8,6 +9,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const notes = await prisma.customerNote.findMany({
       where: { customerId: id, customer: { companyId: user.companyId } },
       orderBy: { createdAt: "desc" },
@@ -23,6 +27,9 @@ export async function POST(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const customer = await prisma.customer.findFirst({
       where: { id, companyId: user.companyId },
     });
@@ -46,6 +53,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const body = await request.json().catch(() => ({}));
     const noteId = typeof body.noteId === "string" ? body.noteId : "";
     const noteBody = typeof body.body === "string" ? body.body.trim() : "";
@@ -72,6 +82,9 @@ export async function DELETE(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const noteId = request.nextUrl.searchParams.get("noteId");
     if (!noteId) return badRequestResponse("Note id is required");
 

@@ -67,6 +67,7 @@ export type CustomerPropertyDTO = {
 };
 
 export type CustomerListFilters = {
+  eligibleIds?: string[];
   search?: string;
   city?: string;
   zip?: string;

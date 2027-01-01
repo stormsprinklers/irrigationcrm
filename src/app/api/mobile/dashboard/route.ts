@@ -1,8 +1,9 @@
+import { fieldHistoryWindow } from "@/lib/field/access";
 import { NextResponse } from "next/server";
 import { VisitStatus } from "@prisma/client";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { isFieldRole } from "@/lib/employees";
-import { fieldVisitAssigneeWhere, listEligibleCustomerIdsForFieldSms } from "@/lib/field/access";
+import { fieldScheduleWhere, listEligibleCustomerIdsForFieldSms } from "@/lib/field/access";
 import { getOpenTimeSegment, serializeTimeSegment } from "@/lib/field/time-segments";
 import { prisma } from "@/lib/prisma";
 import { serializeVisit, visitInclude } from "@/lib/visits/queries";
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     dayEnd.setHours(23, 59, 59, 999);
 
     const assigneeWhere = isFieldRole(user.role)
-      ? await fieldVisitAssigneeWhere(user.companyId, user.id)
+      ? await fieldScheduleWhere(user)
       : { companyId: user.companyId, assignedUserId: user.id };
 
     const [clock, openSegment, todayVisits, activeVisit, eligibleCustomerIds] = await Promise.all([
@@ -73,7 +74,7 @@ export async function GET(request: Request) {
         where: smsWhere,
         select: {
           messages: {
-            where: { direction: "INBOUND", readAt: null },
+            where: { direction: "INBOUND", readAt: null, sentAt: fieldHistoryWindow(user) },
             take: 1,
             select: { id: true },
           },

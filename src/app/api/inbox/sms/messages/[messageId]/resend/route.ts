@@ -1,3 +1,4 @@
+import { fieldHistoryWindow } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { MessageDirection } from "@prisma/client";
 import {
@@ -51,7 +52,9 @@ export async function POST(_request: NextRequest, context: Ctx) {
     const { canAccessFieldSmsConversation, FIELD_CUSTOMER_COMMS_FORBIDDEN } = await import(
       "@/lib/field/access"
     );
-    if (!(await canAccessFieldSmsConversation(user, original.conversation))) {
+    const window = original.conversation.scope === "EXTERNAL" ? fieldHistoryWindow(user) : undefined;
+    if ((window && (original.sentAt < window.gte || original.sentAt > window.lte)) ||
+        !(await canAccessFieldSmsConversation(user, original.conversation))) {
       return forbiddenResponse(FIELD_CUSTOMER_COMMS_FORBIDDEN);
     }
     if (original.direction !== MessageDirection.OUTBOUND) {

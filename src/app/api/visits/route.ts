@@ -3,7 +3,7 @@ import { VisitStatus } from "@prisma/client";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { listVisitsForCompany } from "@/lib/visits/queries";
 import { isFieldRole } from "@/lib/employees";
-import { fieldVisitAssigneeWhere } from "@/lib/field/access";
+import { fieldScheduleWhere } from "@/lib/field/access";
 
 export async function GET(request: NextRequest) {
   try {
@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
       search,
       status,
       extraWhere: isFieldRole(user.role)
-        ? await fieldVisitAssigneeWhere(user.companyId, user.id)
+        ? await fieldScheduleWhere(user)
         : undefined,
     });
     return NextResponse.json({ visits });

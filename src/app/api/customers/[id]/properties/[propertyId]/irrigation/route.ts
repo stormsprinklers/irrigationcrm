@@ -1,3 +1,4 @@
+import { canAccessFieldCustomerComms } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
@@ -8,6 +9,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id: customerId, propertyId } = await params;
+    if (!(await canAccessFieldCustomerComms(user, customerId))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
 
     const property = await prisma.customerProperty.findFirst({
       where: { id: propertyId, customerId, companyId: user.companyId },
@@ -28,6 +32,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id: customerId, propertyId } = await params;
+    if (!(await canAccessFieldCustomerComms(user, customerId))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const body = await request.json();
 
     const property = await prisma.customerProperty.findFirst({

@@ -72,21 +72,49 @@ export async function fieldVisitAssigneeWhere(companyId: string, userId: string)
   return { companyId, OR: or };
 }
 
-export async function getTechSmsWindowDays(companyId: string) {
-  const company = await prisma.company.findUnique({
-    where: { id: companyId },
-    select: { techSmsPastDays: true, techSmsFutureDays: true },
-  });
+const day = 86_400_000;
+
+export function fieldHistoryWindow(user: FieldAccessUser, now = new Date()) {
+  return isFieldRole(user.role) ? { gte: new Date(now.getTime() - 90 * day), lte: now } : undefined;
+}
+
+// Creating a job does not make its author a servicing technician.
+export function serviceVisitWhere(user: FieldAccessUser, crewIds: string[], now = new Date()): Prisma.VisitWhereInput {
   return {
-    pastDays: company?.techSmsPastDays ?? 7,
-    futureDays: company?.techSmsFutureDays ?? 7,
+    companyId: user.companyId,
+    OR: [
+      { assignedUserId: user.id },
+      { additionalAssignees: { some: { userId: user.id } } },
+      { crewId: { in: crewIds } },
+    ],
+    AND: [{
+      OR: [
+        { status: { in: [VisitStatus.COMPLETED, VisitStatus.IN_PROGRESS, VisitStatus.PAUSED] },
+          startAt: fieldHistoryWindow(user, now) },
+        { status: { in: [VisitStatus.SCHEDULED, VisitStatus.EN_ROUTE, VisitStatus.IN_PROGRESS] },
+          startAt: { gte: new Date(now.getTime() - 90 * day), lte: new Date(now.getTime() + 14 * day) }, endAt: { gte: now } },
+      ],
+    }],
   };
 }
 
-/**
- * Customers whose SMS/calls a field user may see: anyone they have actually
- * visited (non-cancelled past/current job) or are scheduled to visit.
- */
+/** Keep non-customer tasks and limit linked jobs to the same eligible customer set. */
+export async function fieldScheduleWhere(user: FieldAccessUser): Promise<Prisma.VisitWhereInput> {
+  const assigned = await fieldVisitAssigneeWhere(user.companyId, user.id);
+  if (!isFieldRole(user.role)) return assigned;
+  return {
+    companyId: user.companyId,
+    AND: [
+      assigned,
+      { OR: [{ customerId: null }, { customer: { visits: { some: await eligibleVisitWhere(user) } } }] },
+    ],
+  };
+}
+
+async function eligibleVisitWhere(user: FieldAccessUser) {
+  return serviceVisitWhere(user, await getUserCrewIds(user.companyId, user.id));
+}
+
 export async function listEligibleCustomerIdsForFieldSms(
   user: FieldAccessUser
 ): Promise<string[]> {
@@ -94,11 +122,10 @@ export async function listEligibleCustomerIdsForFieldSms(
     return [];
   }
 
-  const assigneeWhere = await fieldVisitAssigneeWhere(user.companyId, user.id);
+  const assigneeWhere = await eligibleVisitWhere(user);
   const visits = await prisma.visit.findMany({
     where: {
       ...assigneeWhere,
-      status: { not: VisitStatus.CANCELLED },
       customerId: { not: null },
     },
     select: { customerId: true },
@@ -111,7 +138,7 @@ export async function listEligibleCustomerIdsForFieldSms(
 }
 
 export const FIELD_CUSTOMER_COMMS_FORBIDDEN =
-  "You can only view conversations and calls for customers you have visited or are scheduled to visit.";
+  "You can only view conversations and calls for customers you serviced in the past 90 days or are scheduled to service in the next 14 days.";
 export const FIELD_TEAM_SMS_FORBIDDEN =
   "You can only view team conversations you are involved in.";
 
@@ -121,12 +148,11 @@ export async function canAccessFieldCustomerComms(
 ) {
   if (!isFieldRole(user.role)) return true;
   if (!customerId) return false;
-  const assigneeWhere = await fieldVisitAssigneeWhere(user.companyId, user.id);
+  const assigneeWhere = await eligibleVisitWhere(user);
   const visit = await prisma.visit.findFirst({
     where: {
       ...assigneeWhere,
       customerId,
-      status: { not: VisitStatus.CANCELLED },
     },
     select: { id: true },
   });

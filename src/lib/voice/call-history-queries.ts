@@ -220,7 +220,7 @@ async function loadAiReceptionistIndexes(rows: CallLogRow[]) {
 export async function listCallHistory(
   companyId: string,
   take = CALL_HISTORY_UI_LIMIT,
-  options?: { customerIds?: string[]; search?: string }
+  options?: { startedAt?: { gte: Date; lte: Date }; customerIds?: string[]; search?: string }
 ): Promise<CallHistoryListItem[]> {
   if (options?.customerIds && options.customerIds.length === 0) return [];
   const searchWhere = buildCallHistorySearchWhere(options?.search);
@@ -228,6 +228,7 @@ export async function listCallHistory(
     where: {
       companyId,
       scope: "EXTERNAL",
+      startedAt: options?.startedAt,
       ...(options?.customerIds ? { customerId: { in: options.customerIds } } : {}),
       ...(searchWhere ? { AND: [searchWhere] } : {}),
     },
@@ -242,10 +243,11 @@ export async function listCallHistory(
 export async function listCustomerCallHistory(
   companyId: string,
   customerId: string,
-  take = 50
+  take = 50,
+  startedAt?: { gte: Date; lte: Date }
 ): Promise<CallHistoryDetail[]> {
   const rows = await prisma.callLog.findMany({
-    where: { companyId, customerId, scope: "EXTERNAL" },
+    where: { companyId, customerId, scope: "EXTERNAL", startedAt },
     include: callLogInclude,
     orderBy: { startedAt: "desc" },
     take,
@@ -256,10 +258,11 @@ export async function listCustomerCallHistory(
 
 export async function getCallHistoryDetail(
   companyId: string,
-  id: string
+  id: string,
+  startedAt?: { gte: Date; lte: Date }
 ): Promise<CallHistoryDetail | null> {
   const row = await prisma.callLog.findFirst({
-    where: { id, companyId },
+    where: { id, companyId, startedAt },
     include: callLogInclude,
   });
   if (!row) return null;

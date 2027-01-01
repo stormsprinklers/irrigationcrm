@@ -1,3 +1,4 @@
+import { canAccessFieldCustomerComms } from "@/lib/field/access";
 import { writeStaffAuditLog } from "@/lib/audit/staff-audit";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -27,9 +28,11 @@ export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const customer = await getCustomerForCompany(user.companyId, id);
     if (!customer) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    const { canAccessFieldCustomerComms } = await import("@/lib/field/access");
     const secondaryEmails = await prisma.customerEmail.findMany({
       where: { companyId: user.companyId, customerId: id },
       select: { email: true },
@@ -39,7 +42,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
       ...serializeCustomer(customer),
       secondaryEmails: secondaryEmails.map((item) => item.email),
       isContact: await customerIsContact(user.companyId, id),
-      canViewCustomerComms: await canAccessFieldCustomerComms(user, id),
+      canViewCustomerComms: true,
     });
   } catch {
     return unauthorizedResponse();
@@ -50,6 +53,9 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const existing = await prisma.customer.findFirst({ where: { id, companyId: user.companyId } });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 

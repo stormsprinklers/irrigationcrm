@@ -1,7 +1,7 @@
 import { Channel, MessageDirection, Scope } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isFieldRole } from "@/lib/employees";
-import { listEligibleCustomerIdsForFieldSms, type FieldAccessUser } from "@/lib/field/access";
+import { fieldHistoryWindow, listEligibleCustomerIdsForFieldSms, type FieldAccessUser } from "@/lib/field/access";
 import { countGbpInboxAttention } from "@/lib/google-business/inbox-count";
 import { WEBSITE_FORM_SMS_BODY_STARTS_WITH } from "@/lib/inbox/website-leads";
 import { countLeadsToContact } from "@/lib/inbox/website-lead-items";
@@ -46,7 +46,7 @@ export async function getInboxBadgeCounts(
           ...(blockedPhones.length
             ? [{ OR: [{ participantPhone: null }, { participantPhone: { notIn: blockedPhones } }] }]
             : []),
-          { messages: { some: unreadCustomerSmsWhere } },
+          { messages: { some: { ...unreadCustomerSmsWhere, sentAt: user ? fieldHistoryWindow(user) : undefined } } },
         ],
       },
     }),
@@ -88,7 +88,7 @@ export async function getInboxBadgeCounts(
   return { sms, social, leads, missedCalls, googleReviews, total };
 }
 
-export async function markInboundConversationRead(companyId: string, conversationId: string) {
+export async function markInboundConversationRead(companyId: string, conversationId: string, sentAt?: { gte: Date; lte: Date }) {
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, companyId },
     select: { id: true },
@@ -98,6 +98,7 @@ export async function markInboundConversationRead(companyId: string, conversatio
   await prisma.message.updateMany({
     where: {
       conversationId,
+      sentAt,
       direction: MessageDirection.INBOUND,
       readAt: null,
     },

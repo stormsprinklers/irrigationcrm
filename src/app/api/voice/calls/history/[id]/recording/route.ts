@@ -1,3 +1,4 @@
+import { fieldHistoryWindow } from "@/lib/field/access";
 import { NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { getTwilioClient } from "@/lib/inbox/twilio";
@@ -14,7 +15,7 @@ export async function GET(
     const { id } = await params;
 
     const call = await prisma.callLog.findFirst({
-      where: { id, companyId: user.companyId },
+      where: { id, companyId: user.companyId, startedAt: fieldHistoryWindow(user) },
       select: { recordingUrl: true, customerId: true },
     });
 
@@ -57,7 +58,7 @@ export async function GET(
             return new NextResponse(resolved.body, {
               headers: {
                 "Content-Type": resolved.headers.get("content-type") ?? "audio/mpeg",
-                "Cache-Control": "private, max-age=3600",
+                "Cache-Control": "private, no-store",
               },
             });
           }
@@ -69,7 +70,7 @@ export async function GET(
     return new NextResponse(upstream.body, {
       headers: {
         "Content-Type": upstream.headers.get("content-type") ?? "audio/mpeg",
-        "Cache-Control": "private, max-age=3600",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch {

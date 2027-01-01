@@ -1,3 +1,4 @@
+import { fieldHistoryWindow } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { listCallHistory } from "@/lib/voice/call-history-queries";
@@ -14,6 +15,7 @@ export async function GET(request: NextRequest) {
     const commsWhere = await fieldCustomerCommsWhere(user);
     const search = request.nextUrl.searchParams.get("q")?.trim().slice(0, 100) ?? "";
     const calls = await listCallHistory(user.companyId, CALL_HISTORY_UI_LIMIT, {
+      startedAt: fieldHistoryWindow(user),
       customerIds: commsWhere?.customerId.in,
       search,
     });

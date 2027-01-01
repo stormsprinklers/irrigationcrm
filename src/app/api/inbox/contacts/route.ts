@@ -120,7 +120,7 @@ export async function GET(request: NextRequest) {
         orderBy: { name: "asc" },
         take: 50,
       }),
-      getDistinctCustomerTags(user.companyId),
+      isFieldRole(user.role) ? Promise.resolve([]) : getDistinctCustomerTags(user.companyId),
     ]);
 
     return NextResponse.json({ customers, availableTags });

@@ -1,3 +1,4 @@
+import { canAccessFieldCustomerComms } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { forbiddenForFieldRole, badRequestResponse,
   forbiddenResponse,
@@ -12,6 +13,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const phones = await prisma.customerPhone.findMany({
       where: { customerId: id, companyId: user.companyId },
       orderBy: { createdAt: "asc" },

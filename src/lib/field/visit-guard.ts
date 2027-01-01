@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
   assertFieldVisitAccess,
+  canAccessFieldCustomerComms,
   type FieldAccessUser,
   type VisitAccessFields,
 } from "@/lib/field/access";
@@ -18,6 +19,7 @@ export async function requireFieldVisitAccess(
     select: {
       id: true,
       companyId: true,
+      customerId: true,
       assignedUserId: true,
       additionalAssignees: { select: { userId: true } },
       crewId: true,
@@ -36,6 +38,9 @@ export async function requireFieldVisitAccess(
         { status: access.status }
       ),
     };
+  }
+  if (visit.customerId && !(await canAccessFieldCustomerComms(user, visit.customerId))) {
+    return { ok: false, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
   }
   return { ok: true, visit };
 }

@@ -1,3 +1,4 @@
+import { canAccessFieldCustomerComms } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import {
@@ -82,6 +83,9 @@ export async function GET(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id: customerId, propertyId } = await params;
+    if (!(await canAccessFieldCustomerComms(user, customerId))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const forceRefresh = request.nextUrl.searchParams.get("refresh") === "1";
 
     const property = await loadProperty(user.companyId, customerId, propertyId);
@@ -130,6 +134,9 @@ export async function POST(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id: customerId, propertyId } = await params;
+    if (!(await canAccessFieldCustomerComms(user, customerId))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const body = await request.json();
 
     const property = await loadProperty(user.companyId, customerId, propertyId);

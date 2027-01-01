@@ -1,3 +1,4 @@
+import { fieldHistoryWindow } from "@/lib/field/access";
 import { NextResponse } from "next/server";
 import {
   forbiddenResponse,
@@ -19,7 +20,7 @@ export async function GET(
     const user = await requireSessionUser();
     const { id } = await params;
     await backfillCallLogEmployees({ companyId: user.companyId, take: 50 }).catch(() => {});
-    const call = await getCallHistoryDetail(user.companyId, id);
+    const call = await getCallHistoryDetail(user.companyId, id, fieldHistoryWindow(user));
     if (!call) {
       return NextResponse.json({ error: "Call not found" }, { status: 404 });
     }

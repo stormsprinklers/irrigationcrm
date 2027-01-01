@@ -1,3 +1,4 @@
+import { fieldHistoryWindow } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { Channel, Scope } from "@prisma/client";
 import {
@@ -42,11 +43,13 @@ export async function GET(request: NextRequest) {
       where.customerId = { in: eligible };
     }
 
+    const sentAt = fieldHistoryWindow(user);
     const conversations = await prisma.conversation.findMany({
-      where,
+      where: { ...where, ...(sentAt ? { messages: { some: { sentAt } } } : {}) },
       include: {
         customer: true,
         messages: {
+          where: { sentAt },
           orderBy: { sentAt: "desc" },
           take: 1,
           include: { media: true },

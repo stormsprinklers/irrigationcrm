@@ -1,3 +1,4 @@
+import { fieldHistoryWindow } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse, forbiddenResponse } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
@@ -98,10 +99,10 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       if (promoted.count) conversation = { ...conversation, smsOpen: true };
     }
 
-    await markInboundConversationRead(user.companyId, id);
-
+    const sentAt = conversation.scope === "EXTERNAL" ? fieldHistoryWindow(user) : undefined;
+    await markInboundConversationRead(user.companyId, id, sentAt);
     const inboundMessages = await prisma.message.findMany({
-      where: { conversationId: id, direction: "INBOUND" },
+      where: { conversationId: id, sentAt, direction: "INBOUND" },
       select: { id: true },
     });
     if (inboundMessages.length > 0) {
@@ -115,7 +116,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     }
 
     const messages = await prisma.message.findMany({
-      where: { conversationId: id },
+      where: { conversationId: id, sentAt },
       include: {
         sender: { select: { id: true, name: true, email: true } },
         media: true,

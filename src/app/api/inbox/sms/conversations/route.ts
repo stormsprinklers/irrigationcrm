@@ -1,3 +1,4 @@
+import { fieldHistoryWindow } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { Scope, Channel, MessageDirection, Prisma } from "@prisma/client";
 import {
@@ -208,6 +209,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json([]);
     }
 
+    const sentAt = fieldCommsWhere ? fieldHistoryWindow(user) : undefined;
     const and: Prisma.ConversationWhereInput[] = [];
     if (scope === Scope.EXTERNAL && folder !== "spam" && blockedPhones.length) {
       and.push({
@@ -221,7 +223,7 @@ export async function GET(request: NextRequest) {
       and.push({
         messages: {
           some: {
-            NOT: { body: { startsWith: WEBSITE_FORM_SMS_BODY_STARTS_WITH } },
+            sentAt, NOT: { body: { startsWith: WEBSITE_FORM_SMS_BODY_STARTS_WITH } },
           },
         },
       });
@@ -283,7 +285,7 @@ export async function GET(request: NextRequest) {
         customer: true,
         messages: {
           where: {
-            NOT: { body: { startsWith: WEBSITE_FORM_SMS_BODY_STARTS_WITH } },
+            sentAt, NOT: { body: { startsWith: WEBSITE_FORM_SMS_BODY_STARTS_WITH } },
           },
           orderBy: { sentAt: "desc" },
           take: 1,
@@ -295,7 +297,7 @@ export async function GET(request: NextRequest) {
               where: {
                 direction: MessageDirection.INBOUND,
                 readAt: null,
-                NOT: { body: { startsWith: WEBSITE_FORM_SMS_BODY_STARTS_WITH } },
+                sentAt, NOT: { body: { startsWith: WEBSITE_FORM_SMS_BODY_STARTS_WITH } },
               },
             },
           },
@@ -330,6 +332,7 @@ export async function GET(request: NextRequest) {
           nextCustomer = updated.customer;
         }
       }
+      if (fieldCommsWhere && (!customerId || !fieldCommsWhere.customerId.in.includes(customerId))) continue;
       rows.push({
         ...rest,
         customerId,

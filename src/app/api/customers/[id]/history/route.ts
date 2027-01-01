@@ -1,3 +1,4 @@
+import { canAccessFieldCustomerComms } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
@@ -8,6 +9,9 @@ export async function GET(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id: customerId } = await params;
+    if (!(await canAccessFieldCustomerComms(user, customerId))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const excludeVisitId = request.nextUrl.searchParams.get("excludeVisitId");
 
     const customer = await prisma.customer.findFirst({

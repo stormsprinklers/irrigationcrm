@@ -95,6 +95,7 @@ export function serializeProperty(property: {
 
 export function customerListWhere(companyId: string, filters: CustomerListFilters = {}) {
   const where: Prisma.CustomerWhereInput = { companyId };
+  if (filters.eligibleIds) where.id = { in: filters.eligibleIds };
   // Scheduling and customer pickers use typed searches. Keep Giving submissions
   // out of ordinary lists without changing their marketing or pipeline eligibility.
   if (!filters.search?.trim()) where.givingProgramOnly = false;

@@ -1,3 +1,4 @@
+import { canAccessFieldCustomerComms } from "@/lib/field/access";
 import { NextRequest, NextResponse } from "next/server";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { uploadPrivateBlob } from "@/lib/blob/storage";
@@ -12,6 +13,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const attachments = await prisma.customerAttachment.findMany({
       where: { customerId: id, customer: { companyId: user.companyId } },
       orderBy: { createdAt: "desc" },
@@ -27,6 +31,9 @@ export async function POST(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const customer = await prisma.customer.findFirst({
       where: { id, companyId: user.companyId },
     });
@@ -70,6 +77,9 @@ export async function DELETE(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
     const { id } = await params;
+    if (!(await canAccessFieldCustomerComms(user, id))) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
     const attachmentId = request.nextUrl.searchParams.get("attachmentId");
     if (!attachmentId) return badRequestResponse("attachmentId required");
 

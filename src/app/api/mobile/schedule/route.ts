@@ -5,7 +5,7 @@ import {
   unauthorizedResponse,
 } from "@/lib/api-auth";
 import { isFieldRole } from "@/lib/employees";
-import { fieldVisitAssigneeWhere } from "@/lib/field/access";
+import { fieldScheduleWhere } from "@/lib/field/access";
 import { prisma } from "@/lib/prisma";
 import { listVisits, serializeVisit, visitInclude } from "@/lib/visits/queries";
 
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const end = new Date(endParam);
 
     if (isFieldRole(user.role)) {
-      const assigneeWhere = await fieldVisitAssigneeWhere(user.companyId, user.id);
+      const assigneeWhere = await fieldScheduleWhere(user);
       const visits = await prisma.visit.findMany({
         where: {
           ...assigneeWhere,
