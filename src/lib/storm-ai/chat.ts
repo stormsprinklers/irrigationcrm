@@ -1,3 +1,4 @@
+import { chatCutoff } from "@/lib/storm-ai/retention";
 import type { SessionUser } from "@/lib/api-auth";
 import { getOpenAIApiKey } from "@/lib/openai/client";
 import { prisma } from "@/lib/prisma";
@@ -66,7 +67,7 @@ export async function runStormAiTurn(opts: {
 }) {
   const conversation = await prisma.stormAiConversation.findFirst({
     where: {
-      id: opts.conversationId,
+      id: opts.conversationId, updatedAt: { gte: chatCutoff() },
       userId: opts.user.id,
       companyId: opts.user.companyId,
     },
@@ -130,7 +131,7 @@ export async function runStormAiTurn(opts: {
   });
 
   const history = await prisma.stormAiMessage.findMany({
-    where: { conversationId: conversation.id, role: { in: ["user", "assistant"] } },
+    where: { conversationId: conversation.id, createdAt: { gte: chatCutoff() }, role: { in: ["user", "assistant"] } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 100,
   });
@@ -296,6 +297,7 @@ export async function runStormAiTurn(opts: {
           },
           body: JSON.stringify({
             model: stormAiModel(),
+            store: false,
             messages,
             tools: stormAiToolsForRole(opts.user.role),
             tool_choice: forcePolicy
@@ -537,7 +539,7 @@ async function buildOpenAiHistory(
 
 export async function listMessages(conversationId: string) {
   const rows = await prisma.stormAiMessage.findMany({
-    where: { conversationId, role: { in: ["user", "assistant"] } },
+    where: { conversationId, createdAt: { gte: chatCutoff() }, role: { in: ["user", "assistant"] } },
     orderBy: [{createdAt:"desc"},{id:"desc"}], take: 250,
   });
   return rows.reverse().map((m) => ({

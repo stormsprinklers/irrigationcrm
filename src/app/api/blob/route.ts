@@ -1,3 +1,4 @@
+import { currentChatImage } from "@/lib/storm-ai/retention";
 import { NextRequest, NextResponse } from "next/server";
 import { get } from "@vercel/blob";
 import {
@@ -20,6 +21,7 @@ export async function GET(request: NextRequest) {
       /^hcp-history\/seed-company\/[a-f0-9]{64}\/[a-f0-9]{64}$/.test(pathname);
     if (!historical && !canAccessBlobPath(user.companyId, pathname)) return forbiddenResponse();
 
+    if (pathname.startsWith("storm-ai/") && !currentChatImage(pathname)) return forbiddenResponse();
     const token = getBlobToken();
     if (!token) {
       return NextResponse.json({ error: "Blob storage is not configured" }, { status: 503 });
@@ -39,7 +41,7 @@ export async function GET(request: NextRequest) {
         "Content-Type": historical && !/^image\/(png|jpeg|gif|webp|avif)$/.test(result.blob.contentType)
           ? "application/octet-stream" : result.blob.contentType,
         ...(historical ? { "Content-Security-Policy": "default-src 'none'; sandbox" } : {}),
-        "Cache-Control": "private, max-age=3600",
+        "Cache-Control": pathname.startsWith("storm-ai/") ? "private, no-store" : "private, max-age=3600",
         "X-Content-Type-Options": "nosniff",
       },
     });

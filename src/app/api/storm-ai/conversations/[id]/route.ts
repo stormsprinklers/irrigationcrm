@@ -1,3 +1,4 @@
+import { chatCutoff } from "@/lib/storm-ai/retention";
 import { stormAiEnabled } from "@/lib/storm-ai/server-access";
 import { NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -12,11 +13,12 @@ export async function GET(_request: Request, { params }: Params) {
     const user = await requireSessionUser();
     if (!(await stormAiEnabled(user))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     const { id } = await params;
+    const cutoff = chatCutoff();
     const conversation = await prisma.stormAiConversation.findFirst({
-      where: { id, userId: user.id, companyId: user.companyId },
+      where: { id, updatedAt: { gte: cutoff }, userId: user.id, companyId: user.companyId },
       include: {
         messages: {
-          where: { role: { in: ["user", "assistant"] } },
+          where: { createdAt: { gte: cutoff }, role: { in: ["user", "assistant"] } },
           orderBy: [{createdAt:"desc"},{id:"desc"}], take: 250,
         },
       },
@@ -25,7 +27,7 @@ export async function GET(_request: Request, { params }: Params) {
     return NextResponse.json({
       conversation: {
         id: conversation.id,
-        title: conversation.title,
+        title: conversation.createdAt < cutoff ? null : conversation.title,
         createdAt: conversation.createdAt,
         updatedAt: conversation.updatedAt,
         messages: conversation.messages.reverse().map((m) => ({
@@ -37,7 +39,7 @@ export async function GET(_request: Request, { params }: Params) {
           partsCard: parsePartsCardFromAttachments(m.attachmentsJson),
         })),
       },
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return unauthorizedResponse();
   }

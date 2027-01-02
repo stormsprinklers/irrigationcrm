@@ -1,8 +1,9 @@
+import { technicianPlanAccess, technicianEnrollment } from "@/lib/maintenance-plans/technician";
 import { NextRequest, NextResponse } from "next/server";
 import type { BillingFrequency, UserRole } from "@prisma/client";
 import { badRequestResponse, forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { getEnrollment } from "@/lib/maintenance-plans/queries";
-import { canManageEnrollments, canViewMaintenancePlans } from "@/lib/maintenance-plans/permissions";
+import { canManageEnrollments, canReadCustomerPlans } from "@/lib/maintenance-plans/permissions";
 import { prisma } from "@/lib/prisma";
 
 type Params = { params: Promise<{ id: string }> };
@@ -10,13 +11,35 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
-    if (!canViewMaintenancePlans(user.role as UserRole)) return forbiddenResponse();
+    if (!canReadCustomerPlans(user.role)) return forbiddenResponse();
 
     const { id } = await params;
     const enrollment = await getEnrollment(user.companyId, id);
     if (!enrollment) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (user.role === "TECH") {
+      const expiresAt = await technicianPlanAccess(user, enrollment.customer.id);
+      if (!expiresAt) return forbiddenResponse();
+      const draft = await prisma.maintenancePlanEnrollment.findFirst({
+        where: { id, companyId: user.companyId, customerId: enrollment.customer.id, soldById: user.id,
+          status: "DRAFT", fieldCheckoutKey: {not: null}, saleEstimateId: null },
+        select: { updatedAt: true, agreementSignedAt: true, template: { select: { durationType: true, termsHtml: true, cancellationNoticeDays: true } } },
+      });
+      const review = draft ? {
+        fieldRevision: draft.updatedAt.toISOString(), fieldSigned: !!draft.agreementSignedAt,
+        paymentAmount: enrollment.paymentAmount, zoneCount: enrollment.zoneCount,
+        addonNames: enrollment.selectedAddons.map(a => a.name),
+        durationYears: draft.template.durationType === "FIXED_TERM" ? enrollment.template.durationYears ?? 1 : null,
+        terms: enrollment.template.termsText || (draft.template.termsHtml ? null : enrollment.template.name),
+        cancellationNoticeDays: draft.template.cancellationNoticeDays,
+        cancellationFeeType: enrollment.template.cancellationFeeType,
+        cancellationFeeAmount: enrollment.template.cancellationFeeAmount,
+      } : {};
+      return NextResponse.json({ ...technicianEnrollment(enrollment), ...review, expiresAt },
+        { headers: { "Cache-Control": "private, no-store" } });
+    }
     return NextResponse.json(enrollment);
-  } catch {
+  } catch (error) {
+    if ((error as { status?: number })?.status === 403) return forbiddenResponse();
     return unauthorizedResponse();
   }
 }
@@ -36,6 +59,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       return badRequestResponse("Cancelled enrollments cannot be updated");
     }
 
+    if (existing.fieldCheckoutKey) return badRequestResponse("Field checkout terms cannot be changed");
     if(existing.agreementSignedAt)return badRequestResponse("Signed terms cannot be edited");
     const body = await request.json();
 

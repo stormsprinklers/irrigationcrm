@@ -43,7 +43,7 @@ const MONTHS = [
 
 type Props = {
   enrollments: EnrollmentDTO[];
-  onEnroll: () => void;
+  onEnroll?: () => void;
 };
 
 type VisitRow = {
@@ -108,12 +108,12 @@ export function CustomerMaintenancePlansTab({ enrollments, onEnroll }: Props) {
         />
       ) : null}
 
-      <div className="flex justify-end">
+      {onEnroll && <div className="flex justify-end">
         <Button type="button" onClick={onEnroll}>
           <Plus className="h-4 w-4" />
           Enroll in plan
         </Button>
-      </div>
+      </div>}
 
       <Card>
         <CardHeader>
@@ -143,12 +143,12 @@ export function CustomerMaintenancePlansTab({ enrollments, onEnroll }: Props) {
                     >
                       <TableCell>
                         <div className="space-y-1">
-                          <Link
+                          {onEnroll ? (<Link
                             href={`/maintenance-plans/enrollments/${enrollment.id}`}
                             className="font-medium text-primary hover:underline"
                           >
                             {enrollment.template.name}
-                          </Link>
+                          </Link>) : enrollment.template.name}
                           {late ? (
                             <Badge variant="destructive" className="text-[10px]">
                               Late payment
@@ -223,12 +223,12 @@ export function CustomerMaintenancePlansTab({ enrollments, onEnroll }: Props) {
                         )}
                       </TableCell>
                       <TableCell>
-                        <Link
+                        {onEnroll ? (<Link
                           href={`/maintenance-plans/enrollments/${enrollment.id}`}
                           className="text-primary hover:underline"
                         >
                           {enrollment.template.name}
-                        </Link>
+                        </Link>) : enrollment.template.name}
                       </TableCell>
                       <TableCell>{enrollment.property.name}</TableCell>
                       <TableCell>

@@ -721,7 +721,8 @@ export function VisitDetail({ visitId }: Props) {
               </label>
             </div>
           ) : null}
-          {maintenanceEnabled ? <VisitMaintenancePlanSection
+          {maintenanceEnabled && session?.user?.role && session.user.role !== "INSTALLER" ? <VisitMaintenancePlanSection
+            readOnly={session.user.role === "TECH"}
             visitId={visit.id}
             customerId={visit.customer?.id ?? null}
             propertyId={visit.property?.id ?? null}

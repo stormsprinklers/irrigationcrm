@@ -64,6 +64,7 @@ export type PlanDiscountDTO = {
 };
 
 export type EnrollmentDTO = {
+  fieldCheckout?: boolean;
   agreementSigner?:string|null;paymentAmount?:number;agreementSignedAt?:string|null;zoneCount?:number|null;
   id: string;
   status: EnrollmentStatus;

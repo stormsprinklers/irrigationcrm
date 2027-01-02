@@ -1,4 +1,5 @@
 "use client";
+import { PlanRow, PlanTotal, usePlanLine } from "./PlanLine";
 import { FullInstallation } from "./FullInstallation";
 
 import { approvalLocked, approvedOption } from "@/lib/estimates/approval-option";
@@ -247,6 +248,7 @@ export function EstimateDetail({ estimateId }: Props) {
   const [estimate, setEstimate] = useState<EstimateData | null>(null);
   const [loading, setLoading] = useState(true);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const planLine = usePlanLine(estimateId, !pickerOpen && !!session?.user && session.user.role !== "INSTALLER");
   const [noteBody, setNoteBody] = useState("");
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editNoteBody, setEditNoteBody] = useState("");
@@ -1066,8 +1068,7 @@ export function EstimateDetail({ estimateId }: Props) {
               </Button>
             </CardHeader>
             <CardContent className="space-y-3">
-               {!pickerOpen && <PlanPicker id={estimateId} open={false} close={()=>setPickerOpen(false)}/>}
-              {optionLineItems.length === 0 ? (
+              {optionLineItems.length === 0 && !planLine ? (
                 <p className="text-sm text-muted-foreground">No line items yet.</p>
               ) : (
                 optionLineItems.map((item) => (
@@ -1094,6 +1095,7 @@ export function EstimateDetail({ estimateId }: Props) {
                   </div>
                 ))
               )}
+              {planLine && <div className="rounded-md border p-3"><PlanRow plan={planLine} /></div>}
               <div className="border-t pt-3 text-sm">
                 <div className="flex justify-between">
                   <span>Subtotal</span>
@@ -1106,9 +1108,10 @@ export function EstimateDetail({ estimateId }: Props) {
                   </div>
                 )}
                 <div className="flex justify-between font-semibold">
-                  <span>Total</span>
+                  <span>{planLine ? "One-time total" : "Total"}</span>
                   <span>{formatCurrency(optionTotal)}</span>
                 </div>
+                {planLine && <PlanTotal plan={planLine} />}
               </div>
             </CardContent>
           </Card>

@@ -130,6 +130,7 @@ export function serializeEnrollment(
     }));
 
   return {
+    fieldCheckout: !!e.fieldCheckoutKey,
     id: e.id,agreementSigner:e.agreementSigner,paymentAmount:computePeriodAmount(Number(e.template.basePrice)+selectedAddons.reduce((s,a)=>s+a.price,0),e.billingFrequency,e.template.durationYears),agreementSignedAt:e.agreementSignedAt?.toISOString()??null,zoneCount:e.zoneCount,
     status: e.status,
     billingFrequency: e.billingFrequency,
@@ -229,7 +230,13 @@ export async function listEnrollments(
   return rows.map(serializeEnrollment);
 }
 
-export async function activateEnrollment(companyId: string, enrollmentId: string) {
+export type FieldPayment = {
+  checkoutId: string; subscriptionId: string | null; invoiceId: string | null;
+  paymentIntentId: string | null; paymentMethodId: string | null;
+  startedAt: Date; periodEnd: Date; cents: number;
+};
+
+export async function activateEnrollment(companyId: string, enrollmentId: string, payment?: FieldPayment) {
   const enrollment = await prisma.maintenancePlanEnrollment.findFirst({
     where: { id: enrollmentId, companyId },
     include: {
@@ -244,14 +251,18 @@ export async function activateEnrollment(companyId: string, enrollmentId: string
   });
   if (!enrollment) return null;
 
-  const startDate = enrollment.startDate;
+  if (enrollment.fieldCheckoutKey && (!payment || payment.checkoutId !== enrollment.fieldCheckoutId))
+    throw new Error("Field checkout required");
+  const startDate = payment?.startedAt ?? enrollment.startDate;
   const endDate = computeEnrollmentEndDate(
     startDate,
     enrollment.template.durationType,
     enrollment.template.durationYears,
     enrollment.billingFrequency
   );
-  const nextBillingDate = computeNextBillingDate(startDate, enrollment.billingFrequency);
+  const nextBillingDate = payment
+    ? (payment.subscriptionId ? payment.periodEnd : null)
+    : computeNextBillingDate(startDate, enrollment.billingFrequency);
   const planYear = startDate.getFullYear();
   const periodAmount = computePeriodAmount(
     toNumber(enrollment.template.basePrice)+enrollment.template.addons.filter(a=>enrollment.selectedAddonIds.includes(a.id)).reduce((sum,a)=>sum+Number(a.price),0),
@@ -261,31 +272,31 @@ export async function activateEnrollment(companyId: string, enrollmentId: string
 
   const visitRows = generatePlanVisitRows(enrollment.template.visitTemplates, planYear);
 
-  await prisma.$transaction([
-    prisma.maintenancePlanEnrollment.update({
-      where: { id: enrollmentId,companyId,status:{in:["DRAFT","SENT"]} },
+  if (payment && Math.round(periodAmount * 100) !== payment.cents) throw new Error("Payment amount mismatch");
+  await prisma.$transaction(async tx => {
+    await tx.maintenancePlanEnrollment.update({
+      where: { id: enrollmentId, companyId, status: {in: ["DRAFT", "SENT"]}, updatedAt: enrollment.updatedAt },
       data: {
-        status: "ACTIVE",
-        acceptedAt: new Date(),
-        endDate,
-        nextBillingDate,
-        renewalDate: endDate,
+        status: "ACTIVE", acceptedAt: new Date(), startDate, endDate, nextBillingDate, renewalDate: endDate,
+        stripeSubscriptionId: payment?.subscriptionId, stripePaymentMethodId: payment?.paymentMethodId,
       },
-    }),
-    prisma.maintenancePlanVisit.createMany({
-      data: visitRows.map((v) => ({ enrollmentId, ...v })),
-    }),
-    prisma.maintenancePlanBillingPeriod.create({
+    });
+    await tx.maintenancePlanVisit.createMany({data: visitRows.map(v => ({ enrollmentId, ...v }))});
+    const period = await tx.maintenancePlanBillingPeriod.create({
       data: {
-        enrollmentId,
-        periodStart: startDate,
-        periodEnd: nextBillingDate,
-        amount: periodAmount,
-        status: "DUE",
-        dueDate: startDate,
+        enrollmentId, periodStart: startDate, periodEnd: payment?.periodEnd ?? nextBillingDate!,
+        amount: periodAmount, status: "DUE", dueDate: startDate, stripeInvoiceId: payment?.invoiceId,
       },
-    }),
-  ]);
+    });
+    if (payment) {
+      const { recordMaintenanceInvoicePayment } = await import("./discounts");
+      const receipt = await recordMaintenanceInvoicePayment({
+        companyId, customerId: enrollment.customerId, enrollmentId, billingPeriodId: period.id,
+        amount: payment.cents / 100, stripePaymentIntentId: payment.paymentIntentId,
+      }, tx);
+      if (!receipt) throw new Error("Could not record payment");
+    }
+  }, {timeout: 20000});
 
   if (
     planIncludesWinterization({

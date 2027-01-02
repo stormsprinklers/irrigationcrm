@@ -4243,6 +4243,8 @@ model MaintenancePlanDiscount {
 }
 
 model MaintenancePlanEnrollment {
+  fieldCheckoutKey String?
+  fieldCheckoutId String? @unique
   zoneCount Int?
   soldById String?
   agreementSigner String?

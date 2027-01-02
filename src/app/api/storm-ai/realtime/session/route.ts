@@ -1,3 +1,4 @@
+import { chatCutoff } from "@/lib/storm-ai/retention";
 import { stormAiEnabled } from "@/lib/storm-ai/server-access";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
     if (conversationId) {
       const existing = await prisma.stormAiConversation.findFirst({
         where: {
-          id: conversationId,
+          id: conversationId, updatedAt: { gte: chatCutoff() },
           userId: user.id,
           companyId: user.companyId,
         },

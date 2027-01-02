@@ -1,4 +1,5 @@
 "use client";
+import { PlanRow, PlanTotal, planPrice, type PlanLine } from "./PlanLine";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -195,6 +196,7 @@ function optionTotals(
 export function EstimateOptionPresentCards({
   options,
   lineItems,
+  plan,
   discounts,
   canDecide,
   canRename,
@@ -211,6 +213,7 @@ export function EstimateOptionPresentCards({
 }: {
   options: PresentOption[];
   lineItems: PresentLineItem[];
+  plan?: PlanLine | null;
   discounts: PresentDiscount[];
   canDecide?: boolean;
   canRename?: boolean;
@@ -391,6 +394,7 @@ export function EstimateOptionPresentCards({
                   )}
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <p className="text-lg font-semibold">{formatCurrency(option.total)}</p>
+                    {plan && <span className="text-xs">+ {planPrice(plan)}{plan.frequency === "MULTI_YEAR_UPFRONT" && " upfront"}</span>}
                     {option.recurringYearlyService && onCancellationPolicy ? (
                       <button
                         type="button"
@@ -488,7 +492,7 @@ export function EstimateOptionPresentCards({
               <p className="whitespace-pre-wrap text-sm text-muted-foreground">{selectedCopy.detail}</p>
             </div>
           ) : null}
-          {hideDuplicateLineItems ? null : selectedItems.length ? (
+          {hideDuplicateLineItems ? null : selectedItems.length || plan ? (
             <ul className="space-y-3">
               {selectedItems.map((item, index) => (
                 (() => {
@@ -531,10 +535,12 @@ export function EstimateOptionPresentCards({
                   );
                 })()
               ))}
+              {plan && <li><PlanRow plan={plan} /></li>}
             </ul>
           ) : (
             <p className="text-sm text-muted-foreground">No line items on this option.</p>
           )}
+          {hideDuplicateLineItems && plan && <PlanRow plan={plan} />}
           <div className="space-y-1 border-t pt-3 text-sm">
             <div className="flex justify-between">
               <span>Subtotal</span>
@@ -571,9 +577,10 @@ export function EstimateOptionPresentCards({
               </div>
             ) : null}
             <div className="flex justify-between font-semibold">
-              <span>Total</span>
+              <span>{plan ? "One-time total" : "Total"}</span>
               <span>{formatCurrency(totals.total)}</span>
             </div>
+            {plan && <PlanTotal plan={plan} />}
           </div>
           {selectedOption.pricingMode === "lease" && onLeaseCommitmentChange ? (
             <div className="space-y-2 rounded-lg border border-[#4C9BC8]/30 bg-[#4C9BC8]/5 p-4">

@@ -247,7 +247,7 @@ export function CustomerProfile({ customerId }: Props) {
   const canManagePayments =
     userRole === "CSR" || userRole === "MANAGER" || userRole === "ADMIN";
   const canManageProperties = userRole !== "TECH" && userRole !== "INSTALLER";
-  const showMaintenance = maintenanceEnabled && canViewMaintenancePlansNav(userRole);
+  const showMaintenance = maintenanceEnabled && !!session?.user?.role && (userRole === "TECH" || canViewMaintenancePlansNav(userRole));
   const [customer, setCustomer] = useState<CustomerDTO | null>(null);
   const [properties, setProperties] = useState<CustomerPropertyDTO[]>([]);
   const [phones, setPhones] = useState<CustomerPhoneDTO[]>([]);
@@ -375,7 +375,7 @@ export function CustomerProfile({ customerId }: Props) {
       canViewInvoices
         ? fetch(`/api/invoices?customerId=${customerId}`)
         : Promise.resolve(null),
-      fetch(`/api/maintenance-plans/enrollments?customerId=${customerId}`),
+      showMaintenance ? fetch(`/api/maintenance-plans/enrollments?customerId=${customerId}`) : null,
       fetch(`/api/customers/${customerId}/history`),
     ]);
 
@@ -398,10 +398,10 @@ export function CustomerProfile({ customerId }: Props) {
     } else if (!canViewInvoices) {
       setInvoices([]);
     }
-    if (enrollmentsRes.ok) {
+    if (enrollmentsRes?.ok) {
       const data = await enrollmentsRes.json();
       setEnrollments(data.enrollments ?? []);
-    }
+    } else setEnrollments([]);
     const historyData = historyRes.ok ? await historyRes.json() : null;
 
     const now = new Date();
@@ -427,7 +427,7 @@ export function CustomerProfile({ customerId }: Props) {
           new Date(b.startAt).getTime() - new Date(a.startAt).getTime()
       ));
     }
-  }, [customerId, canViewInvoices]);
+  }, [customerId, canViewInvoices, showMaintenance]);
 
   useEffect(() => {
     load()
@@ -1809,7 +1809,7 @@ export function CustomerProfile({ customerId }: Props) {
 
         {showMaintenance ? (
         <TabsContent value="maintenance" className="space-y-4">
-          <CustomerMaintenancePlansTab enrollments={enrollments} onEnroll={openEnrollModal} />
+          <CustomerMaintenancePlansTab enrollments={enrollments} onEnroll={userRole === "TECH" ? undefined : openEnrollModal} />
         </TabsContent>
         ) : null}
       </Tabs>

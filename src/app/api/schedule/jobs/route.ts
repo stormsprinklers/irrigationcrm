@@ -1,3 +1,4 @@
+import { holidayLightingFeaturesEnabled } from "@/lib/company/features";
 import { isHolidayLightingCompany } from "@/lib/company/industry";
 import { NextRequest, NextResponse } from "next/server";
 import { Division, VisitStatus } from "@prisma/client";
@@ -88,6 +89,9 @@ export async function POST(request: NextRequest) {
     const holiday = isHolidayLightingCompany(company);
     const effectiveDivision = division || (holiday ? Division.HOLIDAY_LIGHTS : Division.SERVICE);
     if (!Object.values(Division).includes(effectiveDivision)) return badRequestResponse("Invalid job type");
+    if (effectiveDivision === Division.HOLIDAY_LIGHTS && !holidayLightingFeaturesEnabled(company)) {
+      return badRequestResponse("Holiday lighting is disabled for this company");
+    }
     const defaultTitles = ["New visit", "Service visit", "Service call", "Service appointment", ""];
     const effectiveTitle = holiday && defaultTitles.includes(String(title ?? "").trim()) ? "Holiday lighting appointment" : title;
     const requestedAssigneeIds = normalizeVisitAssigneeIds(

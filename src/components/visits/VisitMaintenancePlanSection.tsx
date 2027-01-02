@@ -22,6 +22,7 @@ const MONTHS = [
 ];
 
 type Props = {
+  readOnly?: boolean;
   visitId: string;
   customerId: string | null;
   propertyId: string | null;
@@ -32,7 +33,7 @@ function formatDueMonth(year: number, month: number) {
   return `${MONTHS[month - 1] ?? month} ${year}`;
 }
 
-export function VisitMaintenancePlanSection({ visitId, customerId, propertyId, onUpdated }: Props) {
+export function VisitMaintenancePlanSection({ readOnly = false, visitId, customerId, propertyId, onUpdated }: Props) {
   const [context, setContext] = useState<VisitMaintenanceContext | null>(null);
   const [properties, setProperties] = useState<CustomerPropertyDTO[]>([]);
   const [loading, setLoading] = useState(true);
@@ -146,6 +147,7 @@ export function VisitMaintenancePlanSection({ visitId, customerId, propertyId, o
     );
   }
 
+  if (readOnly && (!customerId || !context)) return null;
   if (!customerId) {
     return (
       <Card>
@@ -177,7 +179,7 @@ export function VisitMaintenancePlanSection({ visitId, customerId, propertyId, o
             <Shield className="h-4 w-4" />
             Maintenance plan
           </CardTitle>
-          {!linked && !hasActiveEnrollment && (
+          {!readOnly && !linked && !hasActiveEnrollment && (
             <Button type="button" size="sm" variant="outline" onClick={openEnrollModal}>
               <Plus className="h-4 w-4" />
               Enroll in plan
@@ -186,11 +188,11 @@ export function VisitMaintenancePlanSection({ visitId, customerId, propertyId, o
         </CardHeader>
         <CardContent className="space-y-4">
           {linked ? (
-            <LinkedPlanVisitPanel linked={linked} />
+            <LinkedPlanVisitPanel readOnly={readOnly} linked={linked} />
           ) : (
             <>
               {hasActiveEnrollment ? (
-                <ActiveEnrollmentsPanel enrollments={enrollments} />
+                <ActiveEnrollmentsPanel readOnly={readOnly} enrollments={enrollments} />
               ) : (
                 <p className="text-sm text-muted-foreground">
                   This customer is not enrolled in a maintenance plan
@@ -198,7 +200,7 @@ export function VisitMaintenancePlanSection({ visitId, customerId, propertyId, o
                 </p>
               )}
 
-              {assignable.length > 0 && (
+              {!readOnly && assignable.length > 0 && (
                 <div className="space-y-2 rounded-lg border border-dashed p-3">
                   <p className="text-sm font-medium">Assign plan visit to this visit</p>
                   <p className="text-xs text-muted-foreground">
@@ -222,7 +224,7 @@ export function VisitMaintenancePlanSection({ visitId, customerId, propertyId, o
                 </div>
               )}
 
-              {hasActiveEnrollment && assignable.length === 0 && (
+              {!readOnly && hasActiveEnrollment && assignable.length === 0 && (
                 <p className="text-xs text-muted-foreground">
                   All included plan visits for this enrollment are already scheduled or completed.
                 </p>
@@ -248,7 +250,7 @@ export function VisitMaintenancePlanSection({ visitId, customerId, propertyId, o
   );
 }
 
-function LinkedPlanVisitPanel({ linked }: { linked: LinkedPlanVisit }) {
+function LinkedPlanVisitPanel({ linked, readOnly }: { linked: LinkedPlanVisit; readOnly: boolean }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -265,12 +267,12 @@ function LinkedPlanVisitPanel({ linked }: { linked: LinkedPlanVisit }) {
       <div className="rounded-md bg-muted/50 p-3 text-sm">
         <p>
           <span className="text-muted-foreground">Plan:</span>{" "}
-          <Link
+          {readOnly ? linked.enrollment.templateName : (<Link
             href={`/maintenance-plans/enrollments/${linked.enrollment.id}`}
             className="font-medium text-primary hover:underline"
           >
             {linked.enrollment.templateName}
-          </Link>
+          </Link>)}
         </p>
         <p className="mt-1">
           <span className="text-muted-foreground">Property:</span> {linked.enrollment.propertyName}
@@ -284,7 +286,7 @@ function LinkedPlanVisitPanel({ linked }: { linked: LinkedPlanVisit }) {
   );
 }
 
-function ActiveEnrollmentsPanel({ enrollments }: { enrollments: EnrollmentSummary[] }) {
+function ActiveEnrollmentsPanel({ enrollments, readOnly }: { enrollments: EnrollmentSummary[]; readOnly: boolean }) {
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">Active enrollment{enrollments.length > 1 ? "s" : ""}</p>
@@ -292,12 +294,12 @@ function ActiveEnrollmentsPanel({ enrollments }: { enrollments: EnrollmentSummar
         {enrollments.map((enrollment) => (
           <div key={enrollment.id} className="rounded-md border p-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Link
+              {readOnly ? enrollment.templateName : (<Link
                 href={`/maintenance-plans/enrollments/${enrollment.id}`}
                 className="font-medium text-primary hover:underline"
               >
                 {enrollment.templateName}
-              </Link>
+              </Link>)}
               <Badge variant="outline">{enrollment.status.replace(/_/g, " ")}</Badge>
             </div>
             <p className="mt-1 text-muted-foreground">{enrollment.propertyName}</p>

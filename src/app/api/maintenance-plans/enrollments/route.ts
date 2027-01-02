@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { technicianPlanAccess, technicianEnrollment } from "@/lib/maintenance-plans/technician";
 import {freezeOption} from "@/lib/maintenance-plans/options";
 import { NextRequest, NextResponse } from "next/server";
 import type { BillingFrequency, UserRole } from "@prisma/client";
@@ -6,22 +8,29 @@ import { getAppBaseUrl } from "@/lib/app-url";
 import { requireCardOnFileOrSetupUrl } from "@/lib/customers/stripe";
 import { requireCompanyMaintenancePlans } from "@/lib/maintenance-plans/feature";
 import { getEnrollment, listEnrollments } from "@/lib/maintenance-plans/queries";
-import { canManageEnrollments, canViewMaintenancePlans } from "@/lib/maintenance-plans/permissions";
+import { canManageEnrollments, canReadCustomerPlans } from "@/lib/maintenance-plans/permissions";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await requireSessionUser();
-    if (!canViewMaintenancePlans(user.role as UserRole)) return forbiddenResponse();
+    if (!canReadCustomerPlans(user.role)) return forbiddenResponse();
     await requireCompanyMaintenancePlans(user.companyId);
 
     const { searchParams } = request.nextUrl;
+    const customerId = searchParams.get("customerId");
+    const expiresAt = user.role === "TECH" ? await technicianPlanAccess(user, customerId) : null;
+    if (user.role === "TECH" && !expiresAt) return forbiddenResponse();
     const enrollments = await listEnrollments(user.companyId, {
-      customerId: searchParams.get("customerId") ?? undefined,
+      customerId: customerId ?? undefined,
       propertyId: searchParams.get("propertyId") ?? undefined,
       status: searchParams.get("status") ?? undefined,
     });
 
+    if (user.role === "TECH") {
+      return NextResponse.json({ enrollments: enrollments.map(technicianEnrollment), total: enrollments.length, expiresAt },
+        { headers: { "Cache-Control": "private, no-store" } });
+    }
     return NextResponse.json({ enrollments, total: enrollments.length });
   } catch (error) {
     if (error instanceof Error && error.message.includes("disabled")) {
@@ -33,11 +42,16 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const user = await requireSessionUser();
-    if (!canManageEnrollments(user.role as UserRole)) return forbiddenResponse();
+    const user = await requireSessionUser(request);
+    const field = user.role === "TECH";
+    if (!field && !canManageEnrollments(user.role as UserRole)) return forbiddenResponse();
     await requireCompanyMaintenancePlans(user.companyId);
 
     const body = await request.json();
+    if (field && (typeof body.customerId !== "string" || typeof body.propertyId !== "string" ||
+        typeof body.templateId !== "string" || typeof body.billingFrequency !== "string" ||
+        !Array.isArray(body.selectedAddonIds) || !body.selectedAddonIds.every((id: unknown) => typeof id === "string") ||
+        !await technicianPlanAccess(user, body.customerId))) return forbiddenResponse();
     if (!body.customerId) return badRequestResponse("customerId is required");
     if (!body.propertyId) return badRequestResponse("propertyId is required");
     if (!body.templateId) return badRequestResponse("templateId is required");
@@ -71,6 +85,38 @@ export async function POST(request: NextRequest) {
       if (addonCount !== selectedAddonIds.length) {
         return badRequestResponse("One or more selected addons are invalid");
       }
+    }
+
+    if (field) {
+      if (customer.doNotService) return forbiddenResponse();
+      // Concurrent submissions for one property must not start two checkouts.
+      const draft = await prisma.$transaction(async tx => {
+        const current = await tx.maintenancePlanEnrollment.findMany({
+          where: { companyId: user.companyId, propertyId: property.id, status: { notIn: ["EXPIRED", "CANCELLED", "RENEWED"] } },
+        });
+        if (current.some(e => !e.fieldCheckoutKey || e.soldById !== user.id || e.status !== "DRAFT" || e.agreementSignedAt)) return null;
+        // A fresh selection supersedes only this seller's unsigned field drafts.
+        for (const old of current) await tx.maintenancePlanEnrollment.update({
+          where: { id: old.id, updatedAt: old.updatedAt, agreementSignedAt: null },
+          data: { status: "CANCELLED", cancelledAt: new Date() },
+        });
+        const { copy, ids } = await freezeOption(tx, user.companyId, template.id, zoneCount);
+        const addons = await tx.maintenancePlanAddon.findMany({
+          where: { templateId: copy.id, active: true, id: { in: selectedAddonIds.map((id: string) => ids.get(id) ?? "") } },
+        });
+        if (addons.length !== selectedAddonIds.length || !copy.allowedBillingFrequencies.includes(billingFrequency))
+          throw new Error("Plan changed");
+        return tx.maintenancePlanEnrollment.create({ data: {
+          companyId: user.companyId, customerId: customer.id, propertyId: property.id,
+          templateId: copy.id, zoneCount, soldById: user.id, status: "DRAFT", fieldCheckoutKey: randomUUID(),
+          billingFrequency, selectedAddonIds: addons.map(a => a.id),
+          autoRenew: billingFrequency !== "MULTI_YEAR_UPFRONT" && (copy.durationType === "UNTIL_CANCELLED" || copy.autoRenewDefault),
+        } });
+      }, { isolationLevel: "Serializable", timeout: 15000 });
+      if (!draft) return NextResponse.json({ error: "This property already has a plan or pending enrollment. Open it from the customer profile." }, { status: 409 });
+      const full = await getEnrollment(user.companyId, draft.id);
+      if (!full) return badRequestResponse("Reload customer plans");
+      return NextResponse.json(technicianEnrollment(full), {status: 201});
     }
 
     const mobileReturn = body.mobileReturn === true || body.platform === "ios";
@@ -125,6 +171,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof Error && error.message.includes("disabled")) {
       return forbiddenResponse(error.message);
     }
-    return unauthorizedResponse();
+    if (error instanceof Error && error.message === "Unauthorized") return unauthorizedResponse();
+    return NextResponse.json({error: "Could not create the enrollment. Refresh customer plans and try again."}, {status: 409});
   }
 }

@@ -1,3 +1,7 @@
+import { installationCompany } from "@/lib/installation/company";
+import { canImport, roles } from "@/lib/installation/contract";
+import { installationQuote } from "@/lib/installation/quote";
+import { isFieldRole } from "@/lib/employees";
 import { NextRequest, NextResponse } from "next/server";
 import { DepositType, EstimateStatus } from "@prisma/client";
 import { forbiddenForFieldRole, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -14,7 +18,16 @@ export async function GET(_request: NextRequest, { params }: Params) {
     const { id } = await params;
     const estimate = await getEstimateForCompany(user.companyId, id);
     if (!estimate) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    return NextResponse.json(estimate);
+    const designer = user.companyId === installationCompany() && !user.trueRole &&
+      roles.includes(user.role) && (!isFieldRole(user.role) || !!estimate.visit);
+    return NextResponse.json({
+      ...estimate,
+      options: estimate.options.map(option => ({
+        ...option,
+        canDesignInstallation: designer && canImport(estimate, option),
+        installationQuote: installationQuote(estimate, option.id),
+      })),
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return unauthorizedResponse();
   }

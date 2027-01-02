@@ -1,3 +1,4 @@
+import { canAccessFieldCustomerComms } from "@/lib/field/access";
 import {NextRequest,NextResponse} from "next/server";
 import {Prisma} from "@prisma/client";
 import {randomUUID} from "node:crypto";
@@ -9,9 +10,10 @@ import {prisma} from "@/lib/prisma";
 type Context={params:Promise<{id:string}>};
 export async function GET(request:NextRequest,{params}:Context){
   const user=await requireSessionUser(request);
+  if(user.role==="INSTALLER")return forbiddenResponse();
   const {id}=await params;
-  const estimate=await prisma.estimate.findFirst({where:{id,companyId:user.companyId},select:{planOffer:true}});
-  if(!estimate)return forbiddenResponse();
+  const estimate=await prisma.estimate.findFirst({where:{id,companyId:user.companyId},select:{planOffer:true,customerId:true}});
+  if(!estimate || !await canAccessFieldCustomerComms(user,estimate.customerId))return forbiddenResponse();
   if(!await requireCompanyMaintenancePlans(user.companyId).then(()=>true,()=>false))return NextResponse.json({plans:[]});
   const plans=await prisma.maintenancePlanTemplate.findMany({
     where:{companyId:user.companyId,active:true,sourceOptionId:null},
@@ -23,12 +25,13 @@ export async function GET(request:NextRequest,{params}:Context){
 
 export async function POST(request:NextRequest,{params}:Context){
   const user=await requireSessionUser(request);
-  if(!["TECH","CSR","SALES","ADMIN","MANAGER","INSTALLER"].includes(user.role))return forbiddenResponse();
+  if(!["TECH","CSR","SALES","ADMIN","MANAGER"].includes(user.role))return forbiddenResponse();
   await requireCompanyMaintenancePlans(user.companyId);
   const {id}=await params;
   const where={id,companyId:user.companyId,signedAt:null};
   const estimate=await prisma.estimate.findFirst({where});
   if(!estimate || !["DRAFT","SENT"].includes(estimate.status))return badRequestResponse("Estimate is locked");
+  if(!await canAccessFieldCustomerComms(user,estimate.customerId))return forbiddenResponse();
   const body=await request.json();
   let offer:Prisma.InputJsonValue|typeof Prisma.DbNull=Prisma.DbNull;
   if(body.remove!==true){

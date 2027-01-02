@@ -42,6 +42,13 @@ function getPaymentIntentId(session: Stripe.Checkout.Session): string | null {
 }
 
 export async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) {
+  if (session.metadata?.purpose === "field_plan") {
+    if (session.payment_status === "paid") {
+      const { settleFieldCheckout } = await import("@/lib/maintenance-plans/field-checkout");
+      await settleFieldCheckout(session);
+    }
+    return;
+  }
   if (
     session.mode === "setup" &&
     session.metadata?.purpose === "estimate_pay_later" &&

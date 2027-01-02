@@ -1,4 +1,5 @@
 "use client";
+import { usePlanLine } from "./PlanLine";
 
 import { useEffect, useState } from "react";
 import { Loader2, X } from "lucide-react";
@@ -59,6 +60,7 @@ export function EstimatePresentMode({
   onApproved?: (estimate: EstimateLike) => void;
   onRequestSignature?: (optionId: string, estimate: EstimateLike) => void;
 }) {
+  const plan = usePlanLine(estimateId, open);
   const [estimate, setEstimate] = useState<EstimateLike | null>(null);
   const [loading, setLoading] = useState(false);
   const [decidingId, setDecidingId] = useState<string | null>(null);
@@ -207,6 +209,7 @@ export function EstimatePresentMode({
               photoUrl: o.photoUrl ?? null,
             }))}
             lineItems={estimate.lineItems}
+            plan={plan}
             discounts={estimate.discounts}
             canDecide={estimate.status !== "APPROVED" && estimate.status !== "CONVERTED"}
             canRename={estimate.status !== "CONVERTED"}

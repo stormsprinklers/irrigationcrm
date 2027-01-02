@@ -10,6 +10,11 @@ export function canViewMaintenancePlans(role: UserRole) {
   );
 }
 
+// Customer reads and technician checkout are scoped separately from office administration.
+export function canReadCustomerPlans(role: string) {
+  return role === "TECH" || canViewMaintenancePlans(role as UserRole);
+}
+
 export function canManageTemplates(role: UserRole) {
   return role === "MANAGER" || role === "ADMIN";
 }

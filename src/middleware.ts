@@ -68,6 +68,8 @@ export async function middleware(request: NextRequest) {
   const csrfDenied = enforceBrowserMutationOrigin(request);
   if (csrfDenied) return withNoIndex(csrfDenied);
 
+  if (pathname === "/plan-return.html") return withNoIndex(NextResponse.next());
+
   // Google Search / OAuth HTML file verification (served from /public)
   if (/^\/google[a-z0-9]+\.html$/i.test(pathname)) {
     return NextResponse.next();

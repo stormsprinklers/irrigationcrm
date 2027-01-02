@@ -904,6 +904,7 @@ export function PortalEstimateView({
                 photoUrl: o.photoUrl ?? null,
               }))}
               lineItems={estimate.lineItems}
+              plan={plan}
               discounts={displayDiscounts}
               selectedId={selectedOptionId}
               onSelect={setSelectedOptionId}

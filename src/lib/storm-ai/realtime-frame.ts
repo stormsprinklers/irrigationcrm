@@ -1,3 +1,4 @@
+import { chatCutoff } from "@/lib/storm-ai/retention";
 import type { SessionUser } from "@/lib/api-auth";
 import { uploadPrivateBlob } from "@/lib/blob/storage";
 import { prisma } from "@/lib/prisma";
@@ -29,7 +30,7 @@ export async function storeStormAiRealtimeFrame(opts: {
 }) {
   const conversation = await prisma.stormAiConversation.findFirst({
     where: {
-      id: opts.conversationId,
+      id: opts.conversationId, updatedAt: { gte: chatCutoff() },
       userId: opts.user.id,
       companyId: opts.user.companyId,
     },
@@ -82,6 +83,8 @@ export async function storeStormAiRealtimeFrame(opts: {
       attachmentsJson: [stored] as never,
     },
   });
+
+  await prisma.stormAiConversation.update({ where: { id: opts.conversationId }, data: { updatedAt: new Date() } });
 
   return {
     ok: true as const,

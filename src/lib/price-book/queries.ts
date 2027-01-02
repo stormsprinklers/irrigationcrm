@@ -218,9 +218,11 @@ export async function listItems(params: {
   q?: string;
   activeOnly?: boolean;
   take?: number;
+  offlineAfter?: string | null;
 }) {
   const rows = await prisma.priceBookItem.findMany({
     where: {
+      ...(params.offlineAfter ? { id: { gt: params.offlineAfter } } : {}),
       ...(params.activeOnly !== false ? { active: true } : {}),
       category: { companyId: params.companyId },
       ...(params.type ? { type: params.type } : {}),
@@ -236,7 +238,7 @@ export async function listItems(params: {
           }
         : {}),
     },
-    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    orderBy: params.offlineAfter !== undefined ? { id: "asc" } : [{ sortOrder: "asc" }, { name: "asc" }],
     include: itemInclude,
     take: params.take,
   });

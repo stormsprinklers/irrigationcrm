@@ -1,3 +1,4 @@
+import { chatCutoff } from "@/lib/storm-ai/retention";
 import { fetchBlobBytes } from "@/lib/blob/download";
 import { getOpenAIApiKey } from "@/lib/openai/client";
 import { prisma } from "@/lib/prisma";
@@ -51,7 +52,7 @@ async function blobToDataUrl(blobUrl: string, fallbackMime: string) {
 
 export async function latestTechnicianPhoto(conversationId: string) {
   const messages = await prisma.stormAiMessage.findMany({
-    where: { conversationId, role: "user" },
+    where: { conversationId, createdAt: { gte: chatCutoff() }, role: "user" },
     orderBy: { createdAt: "desc" },
     take: 12,
     select: { attachmentsJson: true },

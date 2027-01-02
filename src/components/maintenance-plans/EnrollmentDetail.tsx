@@ -119,7 +119,7 @@ export function EnrollmentDetail({ enrollment, onUpdated }: Props) {
       })),
   });
 
-  const canAccept = enrollment.status === "DRAFT" || enrollment.status === "SENT";
+  const canAccept = !enrollment.fieldCheckout && (enrollment.status === "DRAFT" || enrollment.status === "SENT");
   const canCancel =
     enrollment.status !== "CANCELLED" && enrollment.status !== "DRAFT";
   const canEditAddons = canAccept&&!enrollment.agreementSignedAt;
@@ -166,6 +166,7 @@ export function EnrollmentDetail({ enrollment, onUpdated }: Props) {
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge variant="outline">{enrollment.status.replace(/_/g, " ")}</Badge>
+          {enrollment.fieldCheckout && enrollment.status === "DRAFT" && <Badge>Awaiting field checkout</Badge>}
           {canAccept && (
             <div className="max-w-lg space-y-3 rounded-lg border p-4 text-sm">
               <strong>{enrollment.template.name} · {enrollment.zoneCount??"—"} zones · {formatCurrency(computePeriodAmount(enrollment.template.basePrice+enrollment.selectedAddons.reduce((s,a)=>s+a.price,0),enrollment.billingFrequency,enrollment.template.durationYears))} · {enrollment.billingFrequency.toLowerCase().replaceAll("_"," ")}</strong>

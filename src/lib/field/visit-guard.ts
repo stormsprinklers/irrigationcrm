@@ -11,7 +11,7 @@ export async function requireFieldVisitAccess(
   user: FieldAccessUser,
   visitId: string
 ): Promise<
-  | { ok: true; visit: VisitAccessFields & { id: string } }
+  | { ok: true; visit: VisitAccessFields & { id: string; customerId: string | null } }
   | { ok: false; response: NextResponse }
 > {
   const visit = await prisma.visit.findFirst({

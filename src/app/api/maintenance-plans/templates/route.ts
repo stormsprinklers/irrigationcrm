@@ -10,7 +10,7 @@ import type {
 import { badRequestResponse, forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { requireCompanyMaintenancePlans } from "@/lib/maintenance-plans/feature";
 import { getTemplate, listTemplates } from "@/lib/maintenance-plans/queries";
-import { canManageTemplates, canViewMaintenancePlans } from "@/lib/maintenance-plans/permissions";
+import { canManageTemplates, canReadCustomerPlans } from "@/lib/maintenance-plans/permissions";
 import { prisma } from "@/lib/prisma";
 
 type VisitTemplateInput = {
@@ -26,10 +26,17 @@ type VisitTemplateInput = {
 export async function GET() {
   try {
     const user = await requireSessionUser();
-    if (!canViewMaintenancePlans(user.role as UserRole)) return forbiddenResponse();
+    if (!canReadCustomerPlans(user.role)) return forbiddenResponse();
     await requireCompanyMaintenancePlans(user.companyId);
 
     const templates = await listTemplates(user.companyId);
+    if (user.role === "TECH") {
+      const active = templates.filter(t => t.active).map(({ id, name, description, basePrice, includedZones,
+        extraZonePrice, durationYears, active, allowedBillingFrequencies, autoRenewDefault, benefits, addons }) =>
+        ({ id, name, description, basePrice, includedZones, extraZonePrice, durationYears, active,
+          allowedBillingFrequencies, autoRenewDefault, benefits, addons: addons.filter(a => a.active) }));
+      return NextResponse.json({ templates: active, total: active.length }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const sales=canManageTemplates(user.role as UserRole)?await prisma.maintenancePlanEnrollment.findMany({
       where:{companyId:user.companyId,status:"ACTIVE",soldById:{not:null}},
       select:{id:true,soldById:true,acceptedAt:true,template:{select:{saleCommission:true,name:true}}}

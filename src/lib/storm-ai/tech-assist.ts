@@ -1,3 +1,4 @@
+import { chatCutoff } from "./retention";
 import { Prisma, TechAssistNodeType, TechAssistSessionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
@@ -631,6 +632,7 @@ export async function getActiveTechAssistSession(opts: {
 }) {
   const session = await prisma.techAssistSession.findFirst({
     where: {
+      updatedAt: { gte: chatCutoff() },
       conversationId: opts.conversationId,
       companyId: opts.companyId,
       userId: opts.userId,
@@ -722,6 +724,7 @@ export async function startTechAssistSession(opts: {
   // Same issue already in progress for this chat — resume (and seek if facts provided).
   const existing = await prisma.techAssistSession.findFirst({
     where: {
+      updatedAt: { gte: chatCutoff() },
       conversationId: opts.conversationId,
       companyId: opts.companyId,
       userId: opts.userId,
@@ -819,6 +822,7 @@ export async function continueTechAssistSession(opts: {
 }) {
   const session = await prisma.techAssistSession.findFirst({
     where: {
+      updatedAt: { gte: chatCutoff() },
       id: opts.sessionId,
       companyId: opts.companyId,
       userId: opts.userId,
@@ -856,8 +860,10 @@ export async function continueTechAssistSession(opts: {
     };
   }
 
+  const oldest = chatCutoff().toISOString();
   const priorHistory = Array.isArray(session.history)
-    ? [...(session.history as unknown[])]
+    ? session.history.filter(entry => entry && typeof entry === "object" && !Array.isArray(entry)
+        && typeof entry.at === "string" && entry.at >= oldest)
     : [];
 
   // Apply the answer to the current step and keep walking while remaining facts still match.

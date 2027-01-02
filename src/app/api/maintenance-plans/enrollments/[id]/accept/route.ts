@@ -34,6 +34,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       },
     });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    if (existing.fieldCheckoutKey) return badRequestResponse("Finish field checkout in the app");
     if (existing.status !== "DRAFT" && existing.status !== "SENT") {
       return badRequestResponse("Only draft or sent enrollments can be accepted");
     }

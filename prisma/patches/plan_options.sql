@@ -14,3 +14,9 @@ ALTER TABLE "Estimate" ADD COLUMN IF NOT EXISTS "planOffer" JSONB;
 
 ALTER TABLE "MaintenancePlanBillingPeriod" ADD COLUMN IF NOT EXISTS "stripeInvoiceId" TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS "MaintenancePlanBillingPeriod_stripeInvoiceId_key" ON "MaintenancePlanBillingPeriod"("stripeInvoiceId");
+
+-- A field sale stays bound to one Stripe checkout until it expires or settles.
+ALTER TABLE "PropertyMaintenancePlan" ADD COLUMN IF NOT EXISTS "fieldCheckoutKey" TEXT;
+ALTER TABLE "PropertyMaintenancePlan" ADD COLUMN IF NOT EXISTS "fieldCheckoutId" TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS "PropertyMaintenancePlan_fieldCheckoutId_key"
+  ON "PropertyMaintenancePlan" ("fieldCheckoutId");

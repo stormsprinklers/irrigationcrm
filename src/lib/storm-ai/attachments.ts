@@ -1,3 +1,4 @@
+import { currentChatImage } from "@/lib/storm-ai/retention";
 import { fetchBlobBytes } from "@/lib/blob/download";
 import { uploadPrivateBlob } from "@/lib/blob/storage";
 import { blobProxyUrl } from "@/lib/blob/urls";
@@ -96,7 +97,7 @@ export async function storeStormAiImages(params: {
 function isAllowedStoredBlob(url: string, companyId: string) {
   try {
     const pathname = new URL(url).pathname.replace(/^\/+/, "");
-    return pathname.startsWith(`storm-ai/${companyId}/`);
+    return pathname.startsWith(`storm-ai/${companyId}/`) && currentChatImage(pathname);
   } catch {
     return false;
   }
