@@ -1,4 +1,5 @@
 "use client";
+import { PreviewGenerationStatus, type PreviewGenerationPhase } from "./PreviewGenerationStatus";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -29,6 +30,7 @@ import { blobProxyUrl } from "@/lib/blob/urls";
 import type { ResolvedAddress } from "@/lib/customers/address-autocomplete";
 import type { CustomerDTO, CustomerPropertyDTO } from "@/lib/customers/types";
 import { MAX_ESTIMATE_OPTIONS } from "@/lib/estimates/limits";
+import { optionSnapshot } from "@/lib/holiday-lighting/option-snapshot";
 import { optionDetail, type HolidayPricingResult } from "@/lib/holiday-lighting/pricing";
 import { estimatePreviewGenerationProgress } from "@/lib/holiday-lighting/preview-progress";
 import { pruneStrands } from "@/lib/holiday-lighting/strands";
@@ -101,7 +103,6 @@ type Props = {
 };
 
 type WizardStep = 1 | 2 | 3 | 4 | 5;
-type PreviewGenerationPhase = "idle" | "generating" | "completed" | "partial" | "failed";
 
 const PREVIEW_REQUEST_TIMEOUT_MS = 270_000;
 
@@ -112,96 +113,6 @@ const WIZARD_STEPS: Array<{ id: WizardStep; label: string }> = [
   { id: 4, label: "Measure" },
   { id: 5, label: "Quote" },
 ];
-
-function PreviewProgressRing({
-  progress,
-  complete = false,
-}: {
-  progress: number;
-  complete?: boolean;
-}) {
-  const radius = 16;
-  const circumference = 2 * Math.PI * radius;
-  const normalizedProgress = Math.min(1, Math.max(0, progress));
-
-  return (
-    <span
-      className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center"
-      role="progressbar"
-      aria-label={complete ? "Preview generation completed" : "Estimated preview generation progress"}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(normalizedProgress * 100)}
-    >
-      <svg className="h-10 w-10 -rotate-90" viewBox="0 0 40 40" aria-hidden="true">
-        <circle cx="20" cy="20" r={radius} fill="none" strokeWidth="4" className="stroke-muted" />
-        <circle
-          cx="20"
-          cy="20"
-          r={radius}
-          fill="none"
-          strokeWidth="4"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - normalizedProgress)}
-          className={cn(
-            "transition-all duration-700 ease-out",
-            complete ? "stroke-emerald-600" : "stroke-primary"
-          )}
-        />
-      </svg>
-      {complete ? (
-        <Check className="absolute h-4 w-4 text-emerald-700" aria-hidden="true" />
-      ) : (
-        <Sparkles className="absolute h-3.5 w-3.5 text-primary" aria-hidden="true" />
-      )}
-    </span>
-  );
-}
-
-function PreviewGenerationStatus({
-  phase,
-  progress,
-  message,
-}: {
-  phase: PreviewGenerationPhase;
-  progress: number;
-  message: string;
-}) {
-  if (phase === "idle") return null;
-  const complete = phase === "completed" || phase === "partial";
-
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 flex-1 items-center gap-3 rounded-md border px-3 py-2",
-        phase === "failed"
-          ? "border-red-200 bg-red-50 text-red-900"
-          : phase === "partial"
-            ? "border-amber-200 bg-amber-50 text-amber-900"
-            : phase === "completed"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-              : "border-border bg-muted/30 text-foreground"
-      )}
-      role="status"
-      aria-live="polite"
-    >
-      <PreviewProgressRing progress={progress} complete={complete} />
-      <div className="min-w-0">
-        <p className="text-sm font-semibold">
-          {phase === "generating"
-            ? "Generating AI previews"
-            : phase === "completed"
-              ? "Generation completed"
-              : phase === "partial"
-                ? "Generation completed with issues"
-                : "Generation failed"}
-        </p>
-        <p className="text-xs opacity-80">{message}</p>
-      </div>
-    </div>
-  );
-}
 
 function money(n: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(n);
@@ -234,16 +145,6 @@ function displayAddressQuery(
     return formatAddressLine(address, city, state, zip);
   }
   return "";
-}
-
-function optionVisualFingerprint(
-  selections: Pick<HolidayQuoteSelections, "defaultLightStyleKey" | "defaultColorPattern" | "installKind">
-) {
-  return JSON.stringify({
-    defaultLightStyleKey: selections.defaultLightStyleKey,
-    defaultColorPattern: selections.defaultColorPattern,
-    installKind: selections.installKind,
-  });
 }
 
 export function HolidayLightingQuoter({
@@ -548,33 +449,7 @@ export function HolidayLightingQuoter({
     const base = baseOptions.length
       ? baseOptions
       : holidayDesignOptionsFromQuote({ measurements, selections, catalog });
-    return base.map((option) => option.id === optionId
-      ? (() => {
-          // The preview is placed from the user's painted photo lines. Satellite
-          // measurements affect pricing, not the generated image.
-          const visualChanged = optionVisualFingerprint(option.selections)
-            !== optionVisualFingerprint(nextSelections);
-          return {
-          ...option,
-          previewImageUrl: visualChanged ? undefined : option.previewImageUrl,
-          measurements: structuredClone(nextMeasurements),
-          selections: {
-            defaultLightStyleKey: nextSelections.defaultLightStyleKey,
-            installKind: nextSelections.installKind,
-            billingMode: nextSelections.billingMode ?? "standard",
-            pricingMode: nextSelections.pricingMode ?? "buy",
-            defaultColorPattern: nextSelections.defaultColorPattern,
-            strandColor: nextSelections.strandColor,
-            notes: nextSelections.notes,
-            completedSteps: nextSelections.completedSteps,
-            optionAdjustments: nextSelections.optionAdjustments,
-            reinstallPrice: nextSelections.reinstallPrice,
-            customServices: nextSelections.customServices,
-            leaseContractYears: nextSelections.leaseContractYears,
-          },
-        };
-        })()
-      : option);
+    return optionSnapshot(base, optionId, nextMeasurements, nextSelections);
   }
 
   function selectionsWithCurrentOption(

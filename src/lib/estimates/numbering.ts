@@ -1,19 +1,17 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
 /** Mint the next company estimate number, e.g. EST-1012. */
-export async function allocateEstimateNumber(companyId: string): Promise<string> {
-  const updated = await prisma.$transaction(async (tx) => {
-    const company = await tx.company.update({
-      where: { id: companyId },
-      data: { estimateNextNumber: { increment: 1 } },
-      select: { estimatePrefix: true, estimateNextNumber: true },
-    });
-    // After increment, the value used for this estimate is nextNumber - 1
-    const seq = Math.max(1, company.estimateNextNumber - 1);
-    const prefix = (company.estimatePrefix?.trim() || "EST").replace(/-+$/, "");
-    return `${prefix}-${seq}`;
+export async function allocateEstimateNumber(companyId: string, db: Prisma.TransactionClient = prisma): Promise<string> {
+  const company = await db.company.update({
+    where: { id: companyId },
+    data: { estimateNextNumber: { increment: 1 } },
+    select: { estimatePrefix: true, estimateNextNumber: true },
   });
-  return updated;
+  // After increment, the value used for this estimate is nextNumber - 1
+  const seq = Math.max(1, company.estimateNextNumber - 1);
+  const prefix = (company.estimatePrefix?.trim() || "EST").replace(/-+$/, "");
+  return `${prefix}-${seq}`;
 }
 
 export function optionLetterForIndex(index: number): string {

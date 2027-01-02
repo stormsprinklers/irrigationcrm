@@ -133,7 +133,7 @@ function JobHoverPreview({ job }: { job: ScheduleJobDTO }) {
     <div className="w-80 space-y-3 p-1 text-left text-popover-foreground">
       <div>
         <p className="font-semibold leading-tight">{job.title}</p>
-        <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
           <Clock3 className="h-3.5 w-3.5 shrink-0" />
           {format(start, "EEE, MMM d · h:mm a")}–{format(end, "h:mm a")} · {job.status.replaceAll("_", " ")}
         </p>
@@ -155,7 +155,7 @@ function JobHoverPreview({ job }: { job: ScheduleJobDTO }) {
       </div>
       {job.notes?.length ? (
         <div className="border-t pt-2">
-          <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"><StickyNote className="h-3.5 w-3.5" />Recent notes</p>
+          <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><StickyNote className="h-3.5 w-3.5" />Recent notes</p>
           <div className="space-y-1">
             {job.notes.map((note) => <p key={note.id} className="line-clamp-2 text-xs leading-snug">{note.body}</p>)}
           </div>
@@ -316,7 +316,7 @@ function JobBlock({
           />
         </>
       ) : null}
-          <div className="flex h-full flex-col p-1 text-[9px]">
+          <div className="flex h-full flex-col p-1 text-xs">
             <div className="flex min-w-0 items-center gap-1">
               {job.kind === "TIME_OFF" ? (
                 <CalendarOff className="h-2.5 w-2.5 shrink-0 opacity-80" />
@@ -347,12 +347,12 @@ function JobBlock({
                 ))}
             </div>
             {job.kind !== "TIME_OFF" && height >= 36 ? (
-              <p className="mt-0.5 truncate text-[8px] leading-tight text-muted-foreground">
+              <p className="mt-0.5 truncate text-xs leading-tight text-muted-foreground">
                 {jobAddress(job)}
               </p>
             ) : null}
             {height >= 50 ? (
-              <p className="mt-0.5 truncate text-[8px] leading-tight text-muted-foreground">
+              <p className="mt-0.5 truncate text-xs leading-tight text-muted-foreground">
                 {format(start, "h:mm a")}–{format(end, "h:mm a")}
               </p>
             ) : null}
@@ -430,7 +430,7 @@ function OffTimeBlocks({
             title="OFF"
           >
             {height >= 28 ? (
-              <span className="absolute inset-0 flex items-center justify-center text-[10px] font-semibold tracking-[0.2em] text-muted-foreground">
+              <span className="absolute inset-0 flex items-center justify-center text-xs font-semibold tracking-[0.2em] text-muted-foreground">
                 OFF
               </span>
             ) : null}
@@ -464,7 +464,7 @@ function WeekDayStaffStatus({
   }
 
   return (
-    <div className="mt-1 space-y-0.5 text-left text-[10px] leading-tight">
+    <div className="mt-1 space-y-0.5 text-left text-xs leading-tight">
       <p className="truncate text-foreground" title={working.length ? working.join(", ") : "No one scheduled"}>
         {working.length > 0 ? `On: ${working.join(", ")}` : "On: —"}
       </p>
@@ -672,7 +672,7 @@ function TimeGrid({
           <div className="sticky top-0 z-30 border-b border-border bg-white shadow-sm">
             <div className="flex w-full border-b border-border">
               <div
-                className="sticky left-0 z-40 flex shrink-0 items-end justify-end border-r border-border bg-muted/30 px-1 pb-1 text-[9px] text-muted-foreground"
+                className="sticky left-0 z-40 flex shrink-0 items-end justify-end border-r border-border bg-muted/30 px-1 pb-1 text-xs text-muted-foreground"
                 style={{ width: TIME_GUTTER }}
               >
                 GMT-6
@@ -747,7 +747,7 @@ function TimeGrid({
                         <TooltipTrigger asChild>
                           <Link
                             href={scheduleJobHref(job, returnTo)}
-                            className="absolute z-10 flex items-center gap-2 overflow-hidden rounded border px-2 py-1 text-[10px] shadow-sm transition-shadow hover:shadow-md"
+                            className="absolute z-10 flex items-center gap-2 overflow-hidden rounded border px-2 py-1 text-xs shadow-sm transition-shadow hover:shadow-md"
                             style={{
                               top: lane * MULTI_DAY_ROW_HEIGHT + 4,
                               left,
@@ -803,7 +803,7 @@ function TimeGrid({
                       title={offDay ? `${col.name} · OFF` : col.name}
                     >
                       {col.isUnassigned ? (
-                        <span className="text-[9px] text-muted-foreground">—</span>
+                        <span className="text-xs text-muted-foreground">—</span>
                       ) : (
                         <>
                           <Avatar className={cn("mx-auto h-5 w-5", offDay && "opacity-50")}>
@@ -818,7 +818,7 @@ function TimeGrid({
                             </AvatarFallback>
                           </Avatar>
                           {offDay ? (
-                            <p className="mt-0.5 text-[8px] font-semibold tracking-wide text-muted-foreground">
+                            <p className="mt-0.5 text-xs font-semibold tracking-wide text-muted-foreground">
                               OFF
                             </p>
                           ) : null}
@@ -1094,7 +1094,7 @@ function MonthScheduleGrid({ jobs, monthStart, onDayClick }: MonthGridProps) {
                   {format(day, "d")}
                 </p>
                 {inMonth && (jobCount > 0 || timeOffCount > 0) ? (
-                  <div className="space-y-0.5 text-[11px]">
+                  <div className="space-y-0.5 text-xs">
                     {jobCount > 0 ? (
                       <>
                         <p className="font-medium text-foreground">
@@ -1116,7 +1116,7 @@ function MonthScheduleGrid({ jobs, monthStart, onDayClick }: MonthGridProps) {
                     ) : null}
                   </div>
                 ) : inMonth ? (
-                  <p className="text-[11px] text-muted-foreground">—</p>
+                  <p className="text-xs text-muted-foreground">—</p>
                 ) : null}
               </button>
             );

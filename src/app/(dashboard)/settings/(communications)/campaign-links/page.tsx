@@ -113,7 +113,7 @@ export default function CampaignLinksSettingsPage() {
       <PageHeader
         breadcrumb={["Settings", "Communications", "Campaign links"]}
         title="Campaign settings"
-        subtitle="Marketing sender identity and CTA links the email AI may use."
+        subtitle="Email drafts use these senders and links."
       />
 
       {loading ? (

@@ -1,3 +1,6 @@
+import { canManageCampaigns } from "@/lib/marketing/access";
+import { forbiddenResponse } from "@/lib/api-auth";
+import { saveRevision, validateRevision } from "@/lib/marketing/campaign-revision";
 import { overBudget, limitMessage } from "@/lib/marketing/sms-budget";
 import { smsUnits, smsCost } from "@/lib/marketing/sms-budget";
 import { NextRequest, NextResponse } from "next/server";
@@ -17,6 +20,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const { id } = await params;
 
     const campaign = await prisma.campaign.findFirst({
@@ -114,6 +118,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
 export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const { id } = await params;
     const body = await request.json();
 
@@ -149,11 +154,24 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       }
     }
 
+    const lockedList = (existing.audienceFilters as { requiredContactListId?: string } | null)?.requiredContactListId;
+    if (lockedList && (body.audienceFilters !== undefined ||
+        (body.listId !== undefined && body.listId !== lockedList) || (body.type && body.type !== "BLAST"))) {
+      return NextResponse.json({error:"Create a new draft to change this audience"},{status:409});
+    }
     const audienceFiltersChanged =
       body.audienceFilters !== undefined &&
       JSON.stringify(existing.audienceFilters ?? null) !==
         JSON.stringify(body.audienceFilters ?? null);
 
+    if (body.listId != null && (typeof body.listId !== "string" || !await prisma.contactList.findFirst({
+      where: { id: body.listId, companyId: user.companyId }, select: {id:true},
+    }))) return NextResponse.json({error:"Unknown contact list"},{status:400});
+    if (body.revision) {
+      const owner = await prisma.company.findUniqueOrThrow({ where:{id:user.companyId}, select:{name:true} });
+      const invalid = validateRevision(body.revision, owner.name, existing.channel);
+      if (invalid) return NextResponse.json({error:invalid},{status:400});
+    }
     const data: Record<string, unknown> = {};
     if (body.name !== undefined) data.name = String(body.name);
     if (body.type !== undefined && existing.status === CampaignStatus.DRAFT) {
@@ -175,10 +193,15 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       data.scheduledAt = body.scheduledAt ? new Date(body.scheduledAt) : null;
     }
 
-    const campaign = await prisma.campaign.update({
-      where: { id },
-      data,
-      include: { steps: { orderBy: { sortOrder: "asc" } } },
+    const campaign = await prisma.$transaction(async tx => {
+      const row = await tx.campaign.update({
+        where: { id, companyId: user.companyId, status: existing.status, updatedAt: existing.updatedAt },
+        data,
+        include: { steps: { orderBy: { sortOrder: "asc" } } },
+      });
+      if (!body.revision) return row;
+      const nodes = await saveRevision(tx, row.id, body.revision, row.channel);
+      return { ...row, nodes, revisionSaved: true };
     });
 
     let audienceReconciliation = null;
@@ -199,7 +222,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       return unauthorizedResponse();
     }
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not update campaign" },
+      { error: "Could not confirm the campaign update. Reload to check the saved version." },
       { status: 500 }
     );
   }
@@ -208,6 +231,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 export async function DELETE(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const { id } = await params;
 
     const existing = await prisma.campaign.findFirst({

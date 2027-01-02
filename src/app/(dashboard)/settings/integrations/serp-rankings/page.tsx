@@ -7,7 +7,7 @@ export default function SerpRankingsSettingsPage() {
     <ContentArea className="max-w-4xl">
       <PageHeader
         title="Search rankings"
-        subtitle="Keywords, website URL, and Utah locations for GBP local pack and organic SEO maps."
+
       />
       <SerpRankingsSettings />
     </ContentArea>

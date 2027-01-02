@@ -47,7 +47,7 @@ export default function StormAiGeneralPage() {
       <PageHeader
         breadcrumb={["Settings", "Storm AI"]}
         title={`${aiName}`}
-        subtitle="Assistant visibility, company policies, and technician diagnostic workflows"
+
       />
       <section className="rounded-lg border border-border bg-card p-6">
         <h3 className="text-lg font-semibold">General</h3>

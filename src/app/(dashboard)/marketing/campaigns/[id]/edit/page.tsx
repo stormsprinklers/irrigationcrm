@@ -99,7 +99,7 @@ export default function EditMarketingCampaignPage() {
         <PageHeader
           breadcrumb={["Marketing", "Campaigns", campaign.name, "Edit"]}
           title={campaign.name}
-          subtitle="This campaign is closed. Duplicate it to create an editable draft."
+          subtitle="Closed campaign. Duplicate to edit."
           actions={<CampaignLifecycleActions campaign={campaign} variant="buttons" />}
         />
         <Button variant="outline" size="sm" asChild>

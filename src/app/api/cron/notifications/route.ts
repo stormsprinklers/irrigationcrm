@@ -1,3 +1,4 @@
+import { expireDueEstimates } from "@/lib/estimates/expiry";
 import { notifyEstimateViaTemplates } from "@/lib/notifications/estimate-notify";
 import { onEstimateSent } from "@/lib/notifications/estimate-followup";
 import { NextResponse } from "next/server";
@@ -17,6 +18,7 @@ export async function GET(request: Request) {
   if (denied) return denied;
 
   const now = new Date();
+  await expireDueEstimates(now).catch(() => console.error("Estimate expiry batch deferred"));
   const expiredImportantUpdates = await prisma.importantUpdate.deleteMany({
     where: { expiresAt: { lte: now } },
   });

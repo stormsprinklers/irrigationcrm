@@ -3,7 +3,7 @@ import { SmsBudget } from "./SmsBudget";
 import { useCompanyBrand } from "@/components/layout/CompanyBrandProvider";
 import { overBudget, limitMessage } from "@/lib/marketing/sms-budget";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { CampaignFlowEditor } from "@/components/marketing/CampaignFlowEditor";
@@ -18,6 +18,7 @@ import type {
 } from "@/lib/marketing/types";
 
 type Props = {
+  onEdit?: () => void;
   initial?: Partial<CampaignFormState> & { id?: string; status?: string };
   onSaved: (campaignId: string) => void;
   onDraftCreated?: (campaignId: string) => void;
@@ -51,9 +52,12 @@ const defaultForm: CampaignFormState = {
   flowNodes: [defaultTriggerNode()],
 };
 
-export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
+export function CampaignWizard({ initial, onSaved, onDraftCreated, onEdit }: Props) {
   const [saving, setSaving] = useState(false);
+  const savedVersion = useRef<string | null>(null);
   const draftIdRef = useRef<string | null>(initial?.id ?? null);
+  const finishing = useRef(false);
+  const editVersion = useRef(0);
   const savingRef = useRef(false);
   const [form, setForm] = useState<CampaignFormState>({
     ...defaultForm,
@@ -88,11 +92,28 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
   const firstMessage = [...form.flowNodes]
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .find((node) => node.type === "SEND_EMAIL" || node.type === "SEND_SMS");
+  const newBlast = isBlast && !initial?.id;
+  const [lists, setLists] = useState<{id: string; name: string; memberCount: number}[] | null>(null);
+  const [listId, setListId] = useState("");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!newBlast || failed) return;
+    const controller = new AbortController();
+    fetch("/api/contact-lists", { signal: controller.signal }).then(async res => {
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      if (!Array.isArray(data.lists)) throw new Error();
+      if (!controller.signal.aborted) setLists(data.lists);
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [newBlast, failed]);
   const channel = !isBlast && firstMessage
     ? firstMessage.type === "SEND_SMS" ? "SMS" : "EMAIL"
     : form.channel;
 
   function update<K extends keyof CampaignFormState>(key: K, value: CampaignFormState[K]) {
+    editVersion.current += 1;
+    onEdit?.();
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
@@ -108,7 +129,11 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
       toast.error("Campaign name is required");
       return null;
     }
-    if (isBlast && !form.bodyText.trim() && form.channel === "SMS") {
+    if (newBlast && (!listId || (channel === "EMAIL" && !form.subject.trim()))) {
+      toast.error(!listId ? "Select a contact list" : "Enter an email subject");
+      return null;
+    }
+    if (isBlast && !form.bodyText.trim() && (newBlast || form.channel === "SMS")) {
       toast.error("Message is required");
       return null;
     }
@@ -117,6 +142,7 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
       return null;
     }
 
+    const revision = editVersion.current;
     savingRef.current = true;
     setSaving(true);
     try {
@@ -126,12 +152,12 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
         type: isBlast ? "BLAST" : "DRIP",
         channel,
         subject: form.subject || null,
-        bodyText: form.bodyText || form.name,
+        bodyText: isBlast ? form.bodyText : form.bodyText || form.name,
         bodyHtml: form.bodyHtml || null,
         aiPrompt: form.aiPrompt || null,
-        audienceFilters: form.audienceFilters,
+        ...(newBlast ? { listId, listOnly: true } : isBlast ? {} : { audienceFilters: form.audienceFilters }),
         dripSettings: isBlast ? null : form.dripSettings,
-        steps: isBlast ? undefined : form.steps,
+        revision: isBlast ? undefined : form.flowNodes.length ? { nodes: form.flowNodes } : { steps: form.steps },
       };
 
       const url = existingId ? `/api/marketing/campaigns/${existingId}` : "/api/marketing/campaigns";
@@ -145,40 +171,15 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
       if (!res.ok) throw new Error(data.error ?? "Save failed");
 
       const id = (data.id ?? existingId) as string;
+      if (!id) throw new Error("Could not confirm the campaign ID");
       draftIdRef.current = id;
+      savedVersion.current = typeof data.updatedAt === "string" ? data.updatedAt : null;
 
-      if (!isBlast && form.flowNodes.length > 0) {
-        const flowRes = await fetch(`/api/marketing/campaigns/${id}/flow`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ nodes: form.flowNodes }),
-        });
-        const flowData = await flowRes.json();
-        if (!flowRes.ok) throw new Error(flowData.error ?? "Failed to save flow");
-        if (Array.isArray(flowData.nodes)) {
-          update(
-            "flowNodes",
-            flowData.nodes.map(
-              (n: {
-                id: string;
-                type: CampaignFlowNodeInput["type"];
-                config: Record<string, unknown>;
-                sortOrder: number;
-              }) => ({
-                id: n.id,
-                type: n.type,
-                config: (n.config ?? {}) as Record<string, unknown>,
-                sortOrder: n.sortOrder,
-              })
-            )
-          );
-        }
-      } else if (!isBlast && form.steps.length > 0) {
-        await fetch(`/api/marketing/campaigns/${id}/steps`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ steps: form.steps }),
-        });
+      if (!isBlast && data.revisionSaved !== true) throw new Error("Could not confirm steps. Reload before activating.");
+      if (editVersion.current !== revision) throw new Error("Changes made during save. Save again before continuing.");
+      if (!isBlast && form.flowNodes.length) {
+        if (!Array.isArray(data.nodes) || data.nodes.length !== form.flowNodes.length) throw new Error("Could not verify all steps.");
+        setForm(prev => ({ ...prev, flowNodes: data.nodes }));
       }
 
       const audienceChanges = data.audienceReconciliation as
@@ -212,8 +213,10 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
   }
 
   async function finish(action: "send" | "activate") {
+    if (finishing.current) return;
+    finishing.current = true;
     const id = await saveDraft();
-    if (!id) return;
+    if (!id) { finishing.current = false; return; }
 
     setSaving(true);
     try {
@@ -221,7 +224,10 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
         action === "activate"
           ? `/api/marketing/campaigns/${id}/activate`
           : `/api/marketing/campaigns/${id}/send`;
-      const res = await fetch(endpoint, { method: "POST" });
+      if (!savedVersion.current) throw new Error("Reload the saved campaign before continuing.");
+      const res = await fetch(endpoint, {
+        method: "POST", headers: { "X-Campaign-Revision": savedVersion.current },
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Action failed");
       toast.success(
@@ -239,6 +245,7 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed");
     } finally {
+      finishing.current = false;
       setSaving(false);
     }
   }
@@ -246,10 +253,21 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
   if (isBlast) {
     return (
       <div className="space-y-4">
-        <div className="rounded-lg border bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          This is a one-time send created before campaigns used the builder. New campaigns use the
-          campaign builder.
-        </div>
+        {newBlast && <div className="flex flex-wrap items-center gap-3 text-sm">
+          <label>Channel <select className="rounded border p-2" value={form.channel} disabled={saving} onChange={e => {
+            if ((form.bodyText || form.subject) && !window.confirm("Switch channels and clear the message?")) return;
+            update("channel", e.target.value as "EMAIL" | "SMS");
+            update("bodyText", ""); update("bodyHtml", ""); update("subject", "");
+          }}>
+            <option value="SMS">SMS</option><option value="EMAIL">Email</option>
+          </select></label>
+          {failed ? <Button variant="outline" onClick={() => setFailed(false)}>Retry loading contact lists</Button> :
+            <label>Contact list <select className="max-w-full rounded border p-2" disabled={!lists?.length || saving} value={listId}
+              onChange={e => { setListId(e.target.value); onEdit?.(); editVersion.current++; }}>
+              <option value="">{!lists ? "Loading…" : lists.length ? "Choose a list" : "No lists available"}</option>
+              {lists?.map(list => <option key={list.id} value={list.id}>{list.name} ({list.memberCount})</option>)}
+            </select></label>}
+        </div>}
         <div className="space-y-4 rounded-lg border bg-white p-6">
           <div>
             <label className="text-sm font-medium">Campaign name</label>
@@ -299,7 +317,7 @@ export function CampaignWizard({ initial, onSaved, onDraftCreated }: Props) {
           <Button type="button" variant="outline" disabled={saving} onClick={() => { void saveDraft(true); }}>
             Save draft
           </Button>
-          {alreadyLive ? null : (
+          {alreadyLive || newBlast ? null : (
             <Button type="button" disabled={saving} onClick={() => finish("send")}>
               {saving ? "Sending..." : "Send now"}
             </Button>

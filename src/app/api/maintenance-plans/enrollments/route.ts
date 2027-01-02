@@ -1,9 +1,13 @@
+import { listPage } from "@/lib/list-page";
+import { EnrollmentStatus } from "@prisma/client";
+import { zonedDateInputValue, resolveCompanyTimezone } from "@/lib/datetime/zoned";
+import { validFields, requestError } from "@/lib/request-error";
 import { randomUUID } from "node:crypto";
 import { technicianPlanAccess, technicianEnrollment } from "@/lib/maintenance-plans/technician";
 import {freezeOption} from "@/lib/maintenance-plans/options";
 import { NextRequest, NextResponse } from "next/server";
 import type { BillingFrequency, UserRole } from "@prisma/client";
-import { badRequestResponse, forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
+import { badRequestResponse, forbiddenResponse, requireSessionUser } from "@/lib/api-auth";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { requireCardOnFileOrSetupUrl } from "@/lib/customers/stripe";
 import { requireCompanyMaintenancePlans } from "@/lib/maintenance-plans/feature";
@@ -21,22 +25,24 @@ export async function GET(request: NextRequest) {
     const customerId = searchParams.get("customerId");
     const expiresAt = user.role === "TECH" ? await technicianPlanAccess(user, customerId) : null;
     if (user.role === "TECH" && !expiresAt) return forbiddenResponse();
-    const enrollments = await listEnrollments(user.companyId, {
+    const paging = listPage(searchParams, Object.values(EnrollmentStatus));
+    if (!paging) return badRequestResponse("Invalid status or page");
+    const {rows: enrollments, total} = await listEnrollments(user.companyId, { ...paging,
       customerId: customerId ?? undefined,
       propertyId: searchParams.get("propertyId") ?? undefined,
       status: searchParams.get("status") ?? undefined,
     });
 
     if (user.role === "TECH") {
-      return NextResponse.json({ enrollments: enrollments.map(technicianEnrollment), total: enrollments.length, expiresAt },
+      return NextResponse.json({ enrollments: enrollments.map(technicianEnrollment), total, expiresAt },
         { headers: { "Cache-Control": "private, no-store" } });
     }
-    return NextResponse.json({ enrollments, total: enrollments.length });
+    return NextResponse.json({ enrollments, total });
   } catch (error) {
     if (error instanceof Error && error.message.includes("disabled")) {
       return forbiddenResponse(error.message);
     }
-    return unauthorizedResponse();
+    return requestError(error);
   }
 }
 
@@ -48,6 +54,15 @@ export async function POST(request: NextRequest) {
     await requireCompanyMaintenancePlans(user.companyId);
 
     const body = await request.json();
+    if (!validFields(body, ["propertyId", "customerId", "templateId", "billingFrequency", "startDate"])) {
+      return badRequestResponse("Invalid enrollment details");
+    }
+    if (body.startDate != null && (!Number.isFinite(Date.parse(body.startDate)) ||
+        !/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(body.startDate) ||
+        new Date(body.startDate.slice(0,10)).toISOString().slice(0,10) !== body.startDate.slice(0,10))) {
+      return badRequestResponse("Invalid plan start date");
+    }
+    if (body.autoRenew != null && typeof body.autoRenew !== "boolean") return badRequestResponse("Invalid renewal option");
     if (field && (typeof body.customerId !== "string" || typeof body.propertyId !== "string" ||
         typeof body.templateId !== "string" || typeof body.billingFrequency !== "string" ||
         !Array.isArray(body.selectedAddonIds) || !body.selectedAddonIds.every((id: unknown) => typeof id === "string") ||
@@ -77,7 +92,11 @@ export async function POST(request: NextRequest) {
       return badRequestResponse("billingFrequency is not allowed for this template");
     }
 
-    const selectedAddonIds = Array.isArray(body.selectedAddonIds) ? body.selectedAddonIds : [];
+    if (body.selectedAddonIds !== undefined && (!Array.isArray(body.selectedAddonIds) ||
+        body.selectedAddonIds.some((id: unknown) => typeof id !== "string" || !id || id.length > 128))) {
+      return badRequestResponse("Invalid selected addons");
+    }
+    const selectedAddonIds: string[] = body.selectedAddonIds ?? [];
     if (selectedAddonIds.length > 0) {
       const addonCount = await prisma.maintenancePlanAddon.count({
         where: { templateId: template.id, id: { in: selectedAddonIds }, active: true },
@@ -119,6 +138,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(technicianEnrollment(full), {status: 201});
     }
 
+    let startDate: Date;
+    if (body.startDate) {
+      startDate = new Date(body.startDate);
+    } else {
+      const org = await prisma.company.findUniqueOrThrow({ where: { id: user.companyId }, select: { timezone: true } });
+      startDate = new Date(zonedDateInputValue(new Date(), resolveCompanyTimezone(org.timezone)) + "T00:00:00Z");
+    }
     const mobileReturn = body.mobileReturn === true || body.platform === "ios";
     const appUrl = getAppBaseUrl(request.nextUrl.origin);
     const cardCheck = await requireCardOnFileOrSetupUrl({
@@ -156,7 +182,7 @@ export async function POST(request: NextRequest) {
         templateId: copy.id,zoneCount,soldById:user.id,
         status: "DRAFT",
         billingFrequency,
-        startDate: body.startDate ? new Date(body.startDate) : new Date(),
+        startDate,
         autoRenew: body.autoRenew !== undefined ? Boolean(body.autoRenew) : template.autoRenewDefault,
         selectedAddonIds:selectedAddonIds.map((id:string)=>ids.get(id)!),
         stripeCustomerId: cardCheck.stripeCustomerId,
@@ -171,7 +197,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof Error && error.message.includes("disabled")) {
       return forbiddenResponse(error.message);
     }
-    if (error instanceof Error && error.message === "Unauthorized") return unauthorizedResponse();
+    if (error instanceof Error && error.message === "Unauthorized") return requestError(error);
     return NextResponse.json({error: "Could not create the enrollment. Refresh customer plans and try again."}, {status: 409});
   }
 }

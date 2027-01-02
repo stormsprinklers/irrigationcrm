@@ -102,7 +102,7 @@ export default function SettingsRachioPage() {
       <PageHeader
         breadcrumb={["Settings", "Integrations", "Rachio"]}
         title="Rachio"
-        subtitle="Connect your Rachio account and link controllers to customer properties."
+
         actions={
           irrigationEnabled ? (
             <Button size="sm" onClick={() => void save()} disabled={saving}>

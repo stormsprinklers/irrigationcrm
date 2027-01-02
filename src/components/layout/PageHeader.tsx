@@ -28,7 +28,7 @@ export function PageHeader({
   const crumbs = breadcrumb?.length ? resolveBreadcrumbs(breadcrumb) : [];
 
   return (
-    <div className={cn("mb-6", className)}>
+    <div className={cn("mb-4", className)}>
       {crumbs.length > 0 ? (
         <nav aria-label="Breadcrumb" className="mb-1 text-sm text-muted-foreground">
           <ol className="flex flex-wrap items-center gap-1">
@@ -56,7 +56,7 @@ export function PageHeader({
           </ol>
         </nav>
       ) : null}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="font-display text-xl font-bold tracking-tight text-storm-navy sm:text-2xl">
             {typeof title === "string" ? branded(title) : title}

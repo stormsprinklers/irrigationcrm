@@ -195,7 +195,7 @@ export default function HiringSetupPage() {
       <PageHeader
         breadcrumb={["Hiring", "Setup"]}
         title="Hiring setup"
-        subtitle="Route website careers roles to managers and set phone-screen availability."
+
       />
 
       <section className="mb-8 space-y-4 rounded-lg border border-border bg-white p-5">

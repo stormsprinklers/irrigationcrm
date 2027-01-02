@@ -90,7 +90,7 @@ export default function NewVehiclePage() {
       <PageHeader
         breadcrumb={["Vehicles", "Add inventory"]}
         title="Add vehicle or equipment"
-        subtitle="Create an inventory profile with an estimated cash value"
+
         actions={
           <Button asChild variant="outline">
             <Link href="/vehicles">Cancel</Link>

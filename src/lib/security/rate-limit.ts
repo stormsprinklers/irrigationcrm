@@ -137,8 +137,8 @@ export async function enforceAuthRateLimit(
     );
     if (!addressResult.allowed) return limitedResponse(addressResult.retryAfterSeconds);
     return null;
-  } catch (error) {
-    console.error("[security] rate-limit storage unavailable", { kind, error });
+  } catch {
+    console.error("[security] rate-limit storage unavailable", { kind });
     return NextResponse.json(
       { error: "Authentication protection is temporarily unavailable" },
       { status: 503, headers: { "Cache-Control": "no-store" } }

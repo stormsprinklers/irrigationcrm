@@ -7,7 +7,7 @@ export default function FieldDevicesSettingsPage() {
     <ContentArea className="max-w-6xl">
       <PageHeader
         title="Field devices"
-        subtitle="Live location of signed-in iPads. Use this to find a lost device, or to confirm a technician is on the way."
+        subtitle="Last reported location of signed-in iPads."
       />
       <FieldDeviceMap />
     </ContentArea>

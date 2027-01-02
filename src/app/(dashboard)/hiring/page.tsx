@@ -167,7 +167,7 @@ export default function HiringApplicantsPage() {
       <PageHeader
         breadcrumb={["Hiring", "Applicants"]}
         title="Applicants"
-        subtitle="Scores are advisory. Review low scores before deciding whether to invite or reject."
+        subtitle="Review low scores before making a hiring decision. Scores are advisory."
         actions={<Button asChild><Link href="/hiring/calendar">My interview calendar</Link></Button>}
       />
 

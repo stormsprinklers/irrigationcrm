@@ -715,7 +715,7 @@ export function StormAiChat() {
       <ContentArea>
         <PageHeader
           title={aiName}
-          subtitle="Assistant for CRM lookups, parts ID, and field diagnostics"
+
         />
         <p className="text-sm text-muted-foreground">
           {aiName} is turned off for this company. Enable it under Settings → {aiName}.
@@ -740,7 +740,7 @@ export function StormAiChat() {
               <a className="text-xs font-normal underline" href="/storm-ai/review" target="_blank" rel="noopener noreferrer">Reviews &amp; memory</a>
             </span>
           }
-          subtitle="Ask about Radar, attach a photo or use voice"
+
           actions={
             <div className="flex items-center gap-2">
               <Button

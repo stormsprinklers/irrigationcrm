@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRecordList } from "@/components/ui/useRecordList";
+
 import Link from "next/link";
 import { format } from "date-fns";
 import { ContentArea } from "@/components/layout/ContentArea";
@@ -15,37 +16,21 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { toast } from "sonner";
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
 }
 
 export default function CustomerJobsPage() {
-  const [visits, setVisits] = useState<
-    Array<{
+  const { rows: visits, search, setSearch, loading, failed, controls, statusFilter: status, setStatusFilter: setStatus } =
+    useRecordList<{
       id: string;
       title: string;
       status: string;
       startAt: string;
       total?: number;
       customer: { id: string; name: string } | null;
-    }>
-  >([]);
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const params = new URLSearchParams();
-    if (search) params.set("search", search);
-    if (status) params.set("status", status);
-    fetch(`/api/visits${params.size ? `?${params.toString()}` : ""}`)
-      .then((r) => r.json())
-      .then((data) => setVisits(data.visits ?? []))
-      .catch(() => toast.error("Failed to load visits"))
-      .finally(() => setLoading(false));
-  }, [search, status]);
+    }>("visits");
 
   return (
     <ContentArea>
@@ -73,7 +58,8 @@ export default function CustomerJobsPage() {
           <option value="CANCELLED">Cancelled</option>
         </select>
       </div>
-      {loading ? (
+      {controls}
+      {failed ? null : loading ? (
         <p className="text-sm text-muted-foreground">Loading...</p>
       ) : visits.length === 0 ? (
         <p className="text-sm text-muted-foreground">No visits found.</p>

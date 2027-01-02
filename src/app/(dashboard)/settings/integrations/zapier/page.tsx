@@ -11,7 +11,7 @@ export default function ZapierIntegrationPage() {
       <PageHeader
         breadcrumb={["Settings", "Integrations", "Zapier"]}
         title="Zapier ad tracking"
-        subtitle="Send the same CRM pipeline conversion events to a Zapier Catch Hook while ad-platform integrations are being approved."
+        subtitle="Check for duplicate events if another integration is connected."
         actions={
           <Button size="sm" variant="outline" asChild>
             <Link href="/settings/integrations">Back to integrations</Link>

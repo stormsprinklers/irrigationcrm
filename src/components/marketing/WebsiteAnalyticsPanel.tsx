@@ -140,10 +140,7 @@ export function WebsiteAnalyticsPanel() {
               <BarChart3 className="h-5 w-5" />
               Website analytics
             </CardTitle>
-            <p className="mt-1 text-sm text-muted-foreground">
-              First-party tracking from your website — page views, UTMs, homepage engagement, and
-              conversions. No Google Analytics setup required.
-            </p>
+
             {report ? (
               <p className="mt-1 text-xs text-muted-foreground">
                 {report.from.slice(0, 10)} – {report.to.slice(0, 10)} UTC
@@ -169,17 +166,16 @@ export function WebsiteAnalyticsPanel() {
         </CardHeader>
         <CardContent>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : !report ? (
+            <details className="my-2 text-sm"><summary className="cursor-pointer">No website data. Check tracking setup</summary>
             <p className="text-sm text-muted-foreground">
               No website events yet. Ensure{" "}
               <code className="text-xs">CRM_INTEGRATION_URL</code> and{" "}
               <code className="text-xs">CRM_INTEGRATION_KEY</code> are set on the website, then
               visit the site to generate data.
             </p>
+            </details>
           ) : report.totalEvents === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No events recorded in this period. Traffic will appear here once visitors browse the
-              site.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">No events recorded in this period.</p>
           ) : null}
         </CardContent>
       </Card>
@@ -188,7 +184,9 @@ export function WebsiteAnalyticsPanel() {
         <>
           <MarketingSectionCard title="Visitors over time" description={`${formatCount(report.totalVisitors)} unique browsers in this period · first-party website tracking`}>
             <MetricTrend large label="Daily visitors" unit="browsers" points={report.daily.map((r) => ({ date: r.date, value: r.totalVisitors }))} />
+            <details className="my-2 text-sm"><summary className="cursor-pointer">How visitors are counted</summary>
             <p className="mt-3 text-xs text-muted-foreground">Each browser counts once per day and once in the period total. Returning browsers may appear on multiple days. Dates use UTC.</p>
+            </details>
           </MarketingSectionCard>
           <MarketingMetricGrid
             comingSoon={false}
@@ -292,10 +290,12 @@ export function WebsiteAnalyticsPanel() {
             </MarketingSectionCard>
           </div>
 
+          <details className="my-2 text-sm"><summary className="cursor-pointer">Unmatched clicks</summary>
           <p className="text-xs text-muted-foreground">
             Excluded from actions because no active page visit could be matched: {formatCount(report.unmatchedClicks.phone)} phone and {formatCount(report.unmatchedClicks.sms)} SMS requests.
             These may include automated traffic or visitors with tracking blocked.
           </p>
+          </details>
           {!!report.agentBookings?.length && (
             <MarketingSectionCard title="Assistant booking links" description="Assistant names are self-reported. Conversion measures links prepared in this period that resulted in confirmed bookings during the same period.">
               <div className="overflow-x-auto">
@@ -311,7 +311,9 @@ export function WebsiteAnalyticsPanel() {
                   </tr>)}</tbody>
                 </table>
               </div>
+              <details className="my-2 text-sm"><summary className="cursor-pointer">How bookings and revenue are counted</summary>
               <p className="text-xs text-muted-foreground">Bookings count unique visits confirmed in this period. Revenue includes fully paid invoices linked to those jobs in Radar. </p>
+              </details>
             </MarketingSectionCard>
           )}
           <MarketingSectionCard title="AI referrals" description="Visits identified by referral or campaign data. Mentions without a click and visits without a recognizable source are not measurable here.">
@@ -330,7 +332,7 @@ export function WebsiteAnalyticsPanel() {
                 ))}</tbody>
               </table>
             </div>
-            <p className="my-3 text-xs text-muted-foreground">Actions include phone and SMS taps, forms, completed pricing requests and bookings. A tap does not confirm a call. Historical referral data may be incomplete.</p>
+            <p className="mt-1 text-sm text-muted-foreground">A tap does not confirm a call. Historical referrals may be incomplete.</p>
             <h3 className="mb-2 font-medium">Top landing pages from AI referrals</h3>
             <RankedTable rows={report.aiLandingPages} emptyLabel="No attributed AI visits in this period." />
           </MarketingSectionCard>

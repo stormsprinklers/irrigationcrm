@@ -1,6 +1,9 @@
 "use client";
+import { useCreateRecord } from "@/components/ui/useCreateRecord";
 
-import { useEffect, useState } from "react";
+import { useRecordList } from "@/components/ui/useRecordList";
+
+import { useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
 import { Plus } from "lucide-react";
@@ -24,8 +27,8 @@ import { TrackingDataDisclosure, type CustomerTrackingData } from "@/components/
 const STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "WON", "LOST", "SPAM"];
 
 export default function CustomerLeadsPage() {
-  const [leads, setLeads] = useState<
-    Array<{
+  const { rows: leads, search, setSearch, loading, failed, controls, statusFilter, setStatusFilter, reload } =
+    useRecordList<{
       id: string;
       name: string;
       phone: string | null;
@@ -35,44 +38,21 @@ export default function CustomerLeadsPage() {
       assignedUser: { name: string } | null;
       convertedCustomer: { id: string; name: string } | null;
       createdAt: string;
-    } & CustomerTrackingData>
-  >([]);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [loading, setLoading] = useState(true);
+    } & CustomerTrackingData>("leads");
   const [showForm, setShowForm] = useState(false);
   const [newLead, setNewLead] = useState({ name: "", phone: "", email: "", source: "" });
 
-  useEffect(() => {
-    setLoading(true);
-    const params = new URLSearchParams();
-    if (search) params.set("search", search);
-    if (statusFilter) params.set("status", statusFilter);
-    fetch(`/api/leads?${params}`)
-      .then((r) => r.json())
-      .then((data) => setLeads(data.leads ?? []))
-      .catch(() => toast.error("Failed to load leads"))
-      .finally(() => setLoading(false));
-  }, [search, statusFilter]);
-
+  const { createRecord, creating } = useCreateRecord("leads");
   async function createLead() {
-    if (!newLead.name.trim()) return;
-    const res = await fetch("/api/leads", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(newLead),
-    });
-    if (!res.ok) {
-      toast.error("Failed to create lead");
+    if (creating || !newLead.name.trim()) return;
+    const id = await createRecord(JSON.stringify(newLead));
+    if (!id) {
+      toast.error("Could not confirm the lead. Retry with the same details.");
       return;
     }
     setNewLead({ name: "", phone: "", email: "", source: "" });
     setShowForm(false);
-    setLoading(true);
-    fetch("/api/leads")
-      .then((r) => r.json())
-      .then((data) => setLeads(data.leads ?? []))
-      .finally(() => setLoading(false));
+    reload();
     toast.success("Lead created");
   }
 
@@ -81,18 +61,14 @@ export default function CustomerLeadsPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "convert" }),
-    });
-    if (!res.ok) {
+    }).catch(() => null);
+    if (!res?.ok) {
       toast.error("Failed to convert lead");
       return;
     }
     const data = await res.json();
     toast.success(`Converted to customer ${data.customer.name}`);
-    setLoading(true);
-    fetch("/api/leads")
-      .then((r) => r.json())
-      .then((d) => setLeads(d.leads ?? []))
-      .finally(() => setLoading(false));
+    reload();
   }
 
   return (
@@ -110,11 +86,11 @@ export default function CustomerLeadsPage() {
 
       {showForm && (
         <div className="mb-4 grid max-w-xl grid-cols-2 gap-3 rounded-lg border border-border bg-white p-4">
-          <Input placeholder="Name" value={newLead.name} onChange={(e) => setNewLead({ ...newLead, name: e.target.value })} />
-          <Input placeholder="Phone" value={newLead.phone} onChange={(e) => setNewLead({ ...newLead, phone: e.target.value })} />
-          <Input placeholder="Email" value={newLead.email} onChange={(e) => setNewLead({ ...newLead, email: e.target.value })} />
-          <Input placeholder="Source" value={newLead.source} onChange={(e) => setNewLead({ ...newLead, source: e.target.value })} />
-          <Button onClick={createLead} className="col-span-2 w-fit">Create lead</Button>
+          <Input disabled={creating} aria-label="Name" placeholder="Name" value={newLead.name} onChange={(e) => setNewLead({ ...newLead, name: e.target.value })} />
+          <Input disabled={creating} aria-label="Phone" placeholder="Phone" value={newLead.phone} onChange={(e) => setNewLead({ ...newLead, phone: e.target.value })} />
+          <Input disabled={creating} aria-label="Email" placeholder="Email" value={newLead.email} onChange={(e) => setNewLead({ ...newLead, email: e.target.value })} />
+          <Input disabled={creating} aria-label="Source" placeholder="Source" value={newLead.source} onChange={(e) => setNewLead({ ...newLead, source: e.target.value })} />
+          <Button disabled={creating || !newLead.name.trim()} onClick={createLead} className="col-span-2 w-fit">{creating ? "Creating..." : "Create lead"}</Button>
         </div>
       )}
 
@@ -132,7 +108,8 @@ export default function CustomerLeadsPage() {
         </select>
       </div>
 
-      {loading ? (
+      {controls}
+      {failed ? null : loading ? (
         <p className="text-sm text-muted-foreground">Loading...</p>
       ) : leads.length === 0 ? (
         <p className="text-sm text-muted-foreground">No leads found.</p>

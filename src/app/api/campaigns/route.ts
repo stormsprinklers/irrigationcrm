@@ -1,3 +1,5 @@
+import { canManageCampaigns } from "@/lib/marketing/access";
+import { forbiddenResponse } from "@/lib/api-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { CampaignChannel, CampaignStatus, CampaignType } from "@prisma/client";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -8,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 export async function GET() {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
 
     const campaigns = await prisma.campaign.findMany({
       where: { companyId: user.companyId },
@@ -42,6 +45,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const body = await request.json();
     const { name, channel, subject, bodyText, bodyHtml, listId, scheduledAt, type, audienceFilters, aiPrompt, dripSettings } = body;
 
@@ -52,6 +56,9 @@ export async function POST(request: NextRequest) {
       return badRequestResponse("Invalid channel");
     }
 
+    if (listId != null && (typeof listId !== "string" || !await prisma.contactList.findFirst({
+      where: { id: listId, companyId: user.companyId }, select: { id: true },
+    }))) return badRequestResponse("Unknown contact list");
     const campaign = await prisma.campaign.create({
       data: {
         companyId: user.companyId,

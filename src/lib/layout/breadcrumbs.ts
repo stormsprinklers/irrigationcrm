@@ -188,7 +188,7 @@ const BREADCRUMB_ROOT: Record<string, BreadcrumbNode> = kids({
   Gallery: node("/gallery"),
   Timesheets: node("/timesheets"),
   Campaigns: node("/campaigns", kids({
-    New: node("/campaigns/new"),
+    New: node("/marketing/campaigns/new"),
   })),
 });
 

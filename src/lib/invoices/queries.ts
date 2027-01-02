@@ -1,9 +1,8 @@
+import { pageWindow } from "@/lib/list-page";
 import { InvoiceStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { activePublicCapability } from "@/lib/security/public-capability";
 import { toNumber } from "@/lib/visits/totals";
-import { ensureLatePlanBillingInvoices } from "@/lib/maintenance-plans/late-invoices";
-import { attachEstimateInvoicesForCustomer } from "@/lib/estimates/attach-invoices-to-visit";
 import type { InvoiceDTO, PublicInvoiceDTO } from "./types";
 
 export const invoiceInclude = {
@@ -103,18 +102,8 @@ export function serializePublicInvoice(
 
 export async function listInvoices(
   companyId: string,
-  filters?: { customerId?: string; status?: string; search?: string }
+  filters?: { page?: number; customerId?: string; status?: string; search?: string }
 ) {
-  if (filters?.customerId) {
-    await attachEstimateInvoicesForCustomer({
-      companyId,
-      customerId: filters.customerId,
-    });
-  }
-  await ensureLatePlanBillingInvoices(companyId, filters?.customerId).catch((err) => {
-    console.error("Late maintenance plan invoices failed:", err);
-  });
-
   const where: Prisma.InvoiceWhereInput = { companyId };
 
   if (filters?.customerId) where.customerId = filters.customerId;
@@ -129,6 +118,7 @@ export async function listInvoices(
     ];
   }
 
+  if (filters?.page) return invoicePage(companyId, where, filters.page, filters);
   const invoices = await prisma.invoice.findMany({
     where,
     include: invoiceInclude,
@@ -137,7 +127,8 @@ export async function listInvoices(
   });
 
   const rows = invoices.map(serializeInvoice);
-  return filters?.status === "open" ? rows.filter(row => row.balanceDue > 0) : rows;
+  const results = filters?.status === "open" ? rows.filter(row => row.balanceDue > 0) : rows;
+  return { rows: results, total: results.length };
 }
 
 /** Open invoice AR: remaining balance on every non-paid, non-void invoice (including drafts). */
@@ -209,4 +200,48 @@ export async function getPublicInvoiceByToken(token: string) {
     include: { ...invoiceInclude, company: { select: { name: true } } },
   });
   return invoice ? serializePublicInvoice(invoice) : null;
+}
+
+async function invoicePage(companyId: string, where: Prisma.InvoiceWhereInput, page: number,
+  filters: { search?: string; status?: string; customerId?: string }) {
+  const search = filters.search?.trim();
+  const open = filters.status === "open";
+  let total: number;
+  if (open) {
+    const query = Prisma.sql`
+      FROM "Invoice" i JOIN "Customer" c ON i."customerId" = c.id
+      WHERE i."companyId" = ${companyId} AND c."companyId" = ${companyId}
+        AND i.status IN ('SENT', 'PARTIAL')
+        AND i.total > COALESCE((SELECT SUM(p.amount) FROM "Payment" p
+          WHERE p."invoiceId" = i.id AND p."refundedAt" IS NULL), 0)
+        ${filters.customerId ? Prisma.sql`AND i."customerId" = ${filters.customerId}` : Prisma.empty}
+        ${search ? Prisma.sql`AND (i."invoiceNumber" ILIKE ${"%" + search + "%"} OR c.name ILIKE ${"%" + search + "%"})` : Prisma.empty}`;
+    const { take, skip } = pageWindow(page);
+    const [count] = await prisma.$queryRaw<{ total: bigint }[]>`SELECT COUNT(*) AS total ${query}`;
+    const ids = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT i.id ${query} ORDER BY i."createdAt" DESC, i.id DESC LIMIT ${take} OFFSET ${skip}`;
+    where.id = { in: ids.map(row => row.id) };
+    total = Number(count.total);
+  } else {
+    total = await prisma.invoice.count({ where });
+  }
+  const items = await prisma.invoice.findMany({
+    where, ...(open ? {} : pageWindow(page)),
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true, invoiceNumber: true, status: true, total: true, publicToken: true, createdAt: true,
+      visit: invoiceInclude.visit, customer: invoiceInclude.customer,
+      maintenanceBillingPeriods: invoiceInclude.maintenanceBillingPeriods,
+      payments: { where: { refundedAt: null }, select: { amount: true } },
+    },
+  });
+  const rows = items.map(({ payments, maintenanceBillingPeriods, ...invoice }) => {
+    const enrollment = maintenanceBillingPeriods[0]?.enrollment;
+    const amountPaid = payments.reduce((sum,p) => sum.plus(p.amount), new Prisma.Decimal(0));
+    const balanceDue = ["VOID", "REFUNDED", "PAID"].includes(invoice.status)
+      ? 0 : Math.max(0, invoice.total.minus(amountPaid).toNumber());
+    return { ...invoice, total: invoice.total.toNumber(), balanceDue, amountPaid: amountPaid.toNumber(),
+      maintenancePlanEnrollment: enrollment ? { id: enrollment.id, planName: enrollment.template.name } : null };
+  });
+  return { rows: open ? rows.filter(row => row.balanceDue > 0) : rows, total };
 }

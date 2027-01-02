@@ -1,3 +1,4 @@
+import { operationFailure } from "@/lib/security/operation-failure";
 import { isEmailConfigured } from "@/lib/inbox/email";
 import { sendCompanyEmail, resolveFromAddress, type EmailBranding } from "@/lib/inbox/email-branding";
 import { sendSms } from "@/lib/inbox/twilio";
@@ -82,7 +83,7 @@ export async function notifyInvoicePayment(params: InvoiceNotifyParams) {
         to: params.customerPhone,
         body: message.body || smsBody,
         twilioMessageSid: message.sid,
-      }).catch((error) => console.error("Could not add invoice SMS to inbox", error));
+      }).catch(() => operationFailure("invoice.inbox"));
       smsSent = true;
     } catch {
       // best-effort
@@ -154,7 +155,7 @@ export async function notifyInvoiceReceipt(params: InvoiceReceiptParams) {
         to: params.customerPhone,
         body: message.body || receiptBody,
         twilioMessageSid: message.sid,
-      }).catch((error) => console.error("Could not add receipt SMS to inbox", error));
+      }).catch(() => operationFailure("receipt.inbox"));
       smsSent = true;
     } catch {
       // best-effort

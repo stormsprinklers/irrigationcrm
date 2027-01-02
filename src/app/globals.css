@@ -56,7 +56,7 @@
   --popover: #ffffff;
   --popover-foreground: #102341;
   --primary: #4c9bc8;
-  --primary-foreground: #ffffff;
+  --primary-foreground: #102341;
   --secondary: #c2e4f0;
   --secondary-foreground: #102341;
   --muted: #f0f4f8;
@@ -270,17 +270,6 @@
  * a second scroll container when a dropdown extends the module's scroll area. */
 .crm-app-main:has([data-module-layout]) {
   overflow: hidden;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .crm-page-enter {
-    animation: crm-page-enter 180ms ease-out;
-  }
-}
-
-@keyframes crm-page-enter {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 .portal-container {
@@ -519,4 +508,25 @@ html[dir="ltr"] {
 /* iPhone must not zoom when focusing embedded field-tool inputs. */
 @media (max-width: 767px) {
   [data-native-shell] input, [data-native-shell] textarea, [data-native-shell] select { font-size: 16px !important; }
+}
+
+.compact-toggle, .compact-status { display: none; }
+@media (max-width: 1023px) {
+  .compact-records, .compact-records tbody, .compact-records tr { display: block; width: 100%; }
+  .compact-records thead { position: absolute; clip-path: inset(100%); width: 1px; overflow: hidden; }
+  .compact-records tbody tr { padding: .5rem .875rem; }
+  .compact-records td[data-label] {
+    display: block; min-width: 0; white-space: normal; overflow-wrap: anywhere;
+    padding: .375rem 0; text-align: left;
+  }
+  .compact-records td[data-label]:not(:first-child)::before {
+    content: attr(data-label); display: block; font-size: .8125rem; font-weight: 600;
+  }
+  .compact-records tr:has(.compact-toggle[aria-expanded="false"]) td:not(:first-child),
+  .compact-records.invoice tr:has(.compact-toggle[aria-expanded="false"]) td:nth-child(n+4) { display: none; }
+  .compact-records.invoice tr:has(.compact-toggle[aria-expanded="false"]) td:is(:nth-child(2),:nth-child(3),:nth-child(5),:last-child),
+  .compact-records.n tr:has(.compact-toggle[aria-expanded="false"]) td:last-child { display: block; }
+  .compact-records td > * { max-width: 100%; }
+  .compact-status { display: inline-block; margin-right: .75rem; font-size: .8125rem; }
+  .compact-toggle { display: inline-flex; min-height: 40px; align-items: center; padding: 0 .75rem; text-decoration: underline; }
 }

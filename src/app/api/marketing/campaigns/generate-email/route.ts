@@ -1,3 +1,5 @@
+import { canManageCampaigns } from "@/lib/marketing/access";
+import { forbiddenResponse } from "@/lib/api-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { absolutePublicBlobUrl } from "@/lib/blob/urls";
@@ -8,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 export async function POST(request: NextRequest) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const body = await request.json();
     const { prompt, subject, existingText } = body;
 

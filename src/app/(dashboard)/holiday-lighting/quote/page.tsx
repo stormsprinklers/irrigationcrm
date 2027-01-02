@@ -101,7 +101,7 @@ export default function HolidayLightingQuoteListPage() {
     <ContentArea className="max-w-4xl">
       <PageHeader
         title="Holiday lighting quotes"
-        subtitle="Measure roofs on satellite / Street View, build a quote, and send a branded estimate."
+
         actions={
           <Button asChild size="sm">
             <Link href="/holiday-lighting/quote/new">

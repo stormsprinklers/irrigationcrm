@@ -1,3 +1,5 @@
+import { canManageCampaigns } from "@/lib/marketing/access";
+import { forbiddenResponse } from "@/lib/api-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { withSanitizedCampaignSenderName } from "@/lib/marketing/sender";
@@ -8,6 +10,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const { id } = await params;
 
     const campaign = await prisma.campaign.findFirst({
@@ -42,6 +45,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
 export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const { id } = await params;
     const body = await request.json();
 
@@ -50,6 +54,13 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     });
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
+    const lockedList = (existing.audienceFilters as { requiredContactListId?: string } | null)?.requiredContactListId;
+    if (lockedList && (body.audienceFilters !== undefined || body.listId !== undefined)) {
+      return NextResponse.json({ error: "Create a new draft to change this audience" }, { status: 409 });
+    }
+    if (body.listId != null && (typeof body.listId !== "string" || !await prisma.contactList.findFirst({
+      where: { id: body.listId, companyId: user.companyId }, select: { id: true },
+    }))) return NextResponse.json({ error: "Unknown contact list" }, { status: 400 });
     const data: Record<string, unknown> = {};
     if (body.name !== undefined) data.name = String(body.name);
     if (body.subject !== undefined) data.subject = body.subject;
@@ -79,6 +90,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
 export async function DELETE(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const { id } = await params;
 
     const existing = await prisma.campaign.findFirst({

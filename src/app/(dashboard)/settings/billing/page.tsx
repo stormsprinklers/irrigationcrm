@@ -6,8 +6,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCompanySettings } from "@/components/settings/useCompanySettings";
 
 export default function SettingsBillingPage() {
-  const { company, loading } = useCompanySettings();
+  const { company, loading, failed, reloadSettings } = useCompanySettings();
 
+  if (failed) return (
+    <div role="alert" className="p-6 text-sm">
+      Could not load settings. <button className="underline" onClick={reloadSettings}>Retry</button>
+    </div>
+  );
   return (
     <ContentArea className="max-w-2xl">
       <PageHeader breadcrumb={["Settings", "Billing"]} title="Billing" />

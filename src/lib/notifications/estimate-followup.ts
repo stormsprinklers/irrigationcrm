@@ -144,10 +144,10 @@ export async function processEstimateFollowUpJob(params: {
 }) {
   const estimate = await prisma.estimate.findFirst({
     where: { id: params.estimateId, companyId: params.companyId },
-    select: { status: true },
+    select: { status: true, expiresAt: true },
   });
 
-  if (!estimate || !isEstimateOpenForFollowUp(estimate.status)) {
+  if (!estimate || (estimate.expiresAt && estimate.expiresAt <= new Date()) || !isEstimateOpenForFollowUp(estimate.status)) {
     await prisma.notificationJob.update({
       where: { id: params.jobId },
       data: { processedAt: new Date() },

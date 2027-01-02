@@ -146,7 +146,7 @@ export default function AiReceptionistSettingsPage() {
       <PageHeader
         breadcrumb={["Settings", "Agents"]}
         title="AI receptionist"
-        subtitle="Configure the customer-facing voice agent and review everything it has done."
+
       />
 
       {pilot && <section className="mb-6 space-y-2 rounded-xl border border-sky-300 bg-sky-50 p-5 text-slate-900">

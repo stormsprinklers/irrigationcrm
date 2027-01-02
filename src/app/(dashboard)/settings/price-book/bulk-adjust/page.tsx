@@ -55,7 +55,7 @@ export default function BulkAdjustSettingsPage() {
       <PageHeader
         breadcrumb={["Settings", "Price Book", "Bulk Adjust"]}
         title="Bulk Price Adjust"
-        subtitle="Raise or lower catalog prices by percentage"
+
       />
 
       <div className="space-y-4 rounded-lg border border-border bg-white p-6">

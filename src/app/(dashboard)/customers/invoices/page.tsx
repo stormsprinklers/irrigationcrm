@@ -1,10 +1,15 @@
 "use client";
+import { PlanDrafts } from "@/components/invoices/PlanDrafts";
+import { CompactRowToggle } from "@/components/ui/CompactRowToggle";
 
-import { useCallback, useEffect, useState } from "react";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { useRecordList } from "@/components/ui/useRecordList";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
 import { useSession } from "next-auth/react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { CustomerNameWithBadge } from "@/components/customers/CustomerNameWithBadge";
 import { DeleteInvoiceDialog } from "@/components/invoices/DeleteInvoiceDialog";
 import { InvoiceNotesDialog } from "@/components/invoices/InvoiceNotesDialog";
@@ -54,11 +59,9 @@ export default function CustomerInvoicesPage() {
   const role = session?.user?.role ?? "TECH";
   const canView = canAccessInvoices(role);
   const canRefund = canIssueRefunds(role);
-  const openOnly = useSearchParams().get("status") === "open";
-  const [allInvoices, setInvoices] = useState<InvoiceRow[]>([]);
-  const invoices = openOnly ? allInvoices.filter(i => i.balanceDue > 0 && ["SENT","PARTIAL"].includes(i.status)) : allInvoices;
-  const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const { rows: invoices, search, setSearch, loading, failed, controls, statusFilter, setStatusFilter, reload: load } =
+    useRecordList<InvoiceRow>("invoices", canView);
+  const openOnly = statusFilter === "open";
   const [actingId, setActingId] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<InvoiceRow | null>(null);
   const [refundInvoice, setRefundInvoice] = useState<InvoiceRow | null>(null);
@@ -72,21 +75,6 @@ export default function CustomerInvoicesPage() {
     if (status === "loading") return;
     if (!canView) router.replace("/customers");
   }, [status, canView, router]);
-
-  const load = useCallback(() => {
-    if (!canView) return;
-    setLoading(true);
-    const params = "?" + new URLSearchParams({ search, ...(openOnly ? {status:"open"} : {}) });
-    fetch(`/api/invoices${params}`)
-      .then((r) => r.json())
-      .then((data) => setInvoices(data.invoices ?? []))
-      .catch(() => toast.error("Failed to load invoices"))
-      .finally(() => setLoading(false));
-  }, [search, canView, openOnly]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   async function handleAction(id: string, action: "send" | "remind" | "copy") {
     if (action === "copy") {
@@ -119,6 +107,8 @@ export default function CustomerInvoicesPage() {
       }
       toast.success(action === "send" ? "Invoice sent" : "Reminder sent");
       load();
+    } catch {
+      toast.error("Could not confirm the result. Check the invoice before retrying.");
     } finally {
       setActingId(null);
     }
@@ -137,6 +127,8 @@ export default function CustomerInvoicesPage() {
       toast.success("Invoice voided");
       setVoidInvoice(null);
       load();
+    } catch {
+      toast.error("Could not confirm the result. Check the invoice before retrying.");
     } finally {
       setActingId(null);
     }
@@ -159,6 +151,8 @@ export default function CustomerInvoicesPage() {
       toast.success(voidFirst ? "Invoice voided and deleted" : "Invoice deleted");
       setDeleteInvoice(null);
       load();
+    } catch {
+      toast.error("Could not confirm the result. Check the invoice before retrying.");
     } finally {
       setDeleting(false);
     }
@@ -176,7 +170,8 @@ export default function CustomerInvoicesPage() {
   return (
     <ContentArea>
       <PageHeader breadcrumb={["Customers", "Invoices"]} title={openOnly ? "Open invoices" : "Invoices"} />
-      <Link className="text-sm underline" href={openOnly ? "/customers/invoices" : "/customers/invoices?status=open"}>{openOnly ? "Show all invoices" : "Show open invoices"}</Link>
+      {role === "ADMIN" && <PlanDrafts onCreated={load} />}
+      <button className="mb-2 text-sm underline" onClick={() => setStatusFilter(openOnly ? "" : "open")}>{openOnly ? "Show all invoices" : "Show open invoices"}</button>
       <div className="mb-4">
         <Input
           placeholder="Search invoices"
@@ -185,13 +180,14 @@ export default function CustomerInvoicesPage() {
           className="max-w-sm"
         />
       </div>
-      {loading ? (
+      {controls}
+      {failed ? null : loading ? (
         <p className="text-sm text-muted-foreground">Loading...</p>
       ) : invoices.length === 0 ? (
         <p className="text-sm text-muted-foreground">No invoices found.</p>
       ) : (
         <div className="rounded-lg border border-border bg-white">
-          <Table>
+          <Table className="compact-records invoice">
             <TableHeader>
               <TableRow>
                 <TableHead>Invoice #</TableHead>
@@ -206,7 +202,7 @@ export default function CustomerInvoicesPage() {
             <TableBody>
               {invoices.map((invoice) => (
                 <TableRow key={invoice.id}>
-                  <TableCell>
+                  <TableCell data-label="Invoice">
                     <button
                       type="button"
                       className="font-medium text-primary hover:underline"
@@ -214,38 +210,38 @@ export default function CustomerInvoicesPage() {
                     >
                       {invoice.invoiceNumber}
                     </button>
-                  </TableCell>
-                  <TableCell>
+                  <CompactRowToggle label={invoice.invoiceNumber} /></TableCell>
+                  <TableCell data-label="Customer">
                     <CustomerNameWithBadge
                       name={invoice.customer.name}
                       doNotService={invoice.customer.doNotService}
                     />
                   </TableCell>
-                  <TableCell>
+                  <TableCell data-label="Status">
                     <Badge variant="outline">{invoice.status}</Badge>
                   </TableCell>
-                  <TableCell>{formatCurrency(invoice.total)}</TableCell>
-                  <TableCell>{formatCurrency(invoice.balanceDue)}</TableCell>
-                  <TableCell>{format(new Date(invoice.createdAt), "MMM d, yyyy")}</TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex flex-wrap justify-end gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => setViewInvoiceId(invoice.id)}>
-                        View
-                      </Button>
+                  <TableCell data-label="Total">{formatCurrency(invoice.total)}</TableCell>
+                  <TableCell data-label="Balance">{formatCurrency(invoice.balanceDue)}</TableCell>
+                  <TableCell data-label="Created">{format(new Date(invoice.createdAt), "MMM d, yyyy")}</TableCell>
+                  <TableCell data-label="Actions" className="text-right">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button size="sm" variant="outline" disabled={actingId === invoice.id}
+                          aria-label={`Actions for ${invoice.invoiceNumber}`}>Actions</Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
                       {invoice.balanceDue > 0 &&
                       invoice.status !== "VOID" &&
                       invoice.status !== "REFUNDED" ? (
                         <>
                           {invoice.visit ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
+                            <DropdownMenuItem
                               onClick={() => setViewInvoiceId(invoice.id)}
                             >
                               Payment options
-                            </Button>
+                            </DropdownMenuItem>
                           ) : (
-                            <Button variant="ghost" size="sm" asChild>
+                            <DropdownMenuItem asChild>
                               <Link
                                 href={`/pay/${invoice.publicToken}`}
                                 target="_blank"
@@ -253,84 +249,71 @@ export default function CustomerInvoicesPage() {
                               >
                                 Take full payment
                               </Link>
-                            </Button>
+                            </DropdownMenuItem>
                           )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
+                          <DropdownMenuItem
                             disabled={actingId === invoice.id}
                             onClick={() => handleAction(invoice.id, "send")}
                           >
                             Send
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
                             disabled={actingId === invoice.id}
                             onClick={() => handleAction(invoice.id, "remind")}
                           >
                             Remind
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
                             onClick={() => setNotesInvoice(invoice)}
                           >
                             Notes
-                          </Button>
+                          </DropdownMenuItem>
                         </>
                       ) : null}
-                      {invoice.status !== "VOID" && invoice.status !== "REFUNDED" ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
+                      {invoice.amountPaid === 0 && invoice.status !== "VOID" && invoice.status !== "REFUNDED" ? (
+                        <DropdownMenuItem
                           disabled={actingId === invoice.id}
                           onClick={() => setVoidInvoice(invoice)}
                         >
                           Void
-                        </Button>
+                        </DropdownMenuItem>
                       ) : null}
                       {invoice.visit ? (
-                        <Button variant="ghost" size="sm" asChild>
+                        <DropdownMenuItem asChild>
                           <Link href={`/visits/${invoice.visit.id}`}>Visit Details</Link>
-                        </Button>
+                        </DropdownMenuItem>
                       ) : null}
                       {invoice.maintenancePlanEnrollment ? (
-                        <Button variant="ghost" size="sm" asChild>
+                        <DropdownMenuItem asChild>
                           <Link
                             href={`/maintenance-plans/enrollments/${invoice.maintenancePlanEnrollment.id}`}
                           >
                             Plan
                           </Link>
-                        </Button>
+                        </DropdownMenuItem>
                       ) : null}
-                      <Button
-                        variant="ghost"
-                        size="sm"
+                      <DropdownMenuItem
                         onClick={() => handleAction(invoice.id, "copy")}
                       >
                         Copy link
-                      </Button>
-                      {invoice.status === "PAID" && <Button variant="ghost" size="sm" onClick={() => setReceipt(invoice)}>Send receipt</Button>}
+                      </DropdownMenuItem>
+                      {invoice.status === "PAID" && <DropdownMenuItem onClick={() => setReceipt(invoice)}>Send receipt</DropdownMenuItem>}
                       {canRefund && invoice.status !== "VOID" && invoice.amountPaid > 0 && invoice.status !== "REFUNDED" ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
+                        <DropdownMenuItem
                           className="text-destructive hover:text-destructive"
                           onClick={() => setRefundInvoice(invoice)}
                         >
                           Refund
-                        </Button>
+                        </DropdownMenuItem>
                       ) : null}
-                      <Button
-                        variant="ghost"
-                        size="sm"
+                      <DropdownMenuItem
                         className="text-destructive hover:text-destructive"
                         onClick={() => setDeleteInvoice(invoice)}
                       >
                         Delete
-                      </Button>
-                    </div>
+                      </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </TableCell>
                 </TableRow>
               ))}

@@ -20,7 +20,7 @@ export default function RolePreviewSettingsPage() {
         <PageHeader
           breadcrumb={["Settings", "Role preview"]}
           title="Role preview"
-          subtitle="Loading…"
+
         />
       </ContentArea>
     );
@@ -32,7 +32,7 @@ export default function RolePreviewSettingsPage() {
         <PageHeader
           breadcrumb={["Settings", "Role preview"]}
           title="Role preview"
-          subtitle="Only admins can preview other roles"
+          subtitle="Only admins can preview roles."
         />
         <section className="rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">
           You need an Admin account to use this training tool.
@@ -48,7 +48,7 @@ export default function RolePreviewSettingsPage() {
       <PageHeader
         breadcrumb={["Settings", "Role preview"]}
         title="Role preview"
-        subtitle="Temporarily view the CRM as another role for training and permission testing"
+        subtitle="Preview Radar as another role."
       />
 
       <section className="mb-6 rounded-lg border border-border bg-card p-6">

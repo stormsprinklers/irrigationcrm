@@ -11,7 +11,7 @@ export default function MetaAdsIntegrationsPage() {
       <PageHeader
         breadcrumb={["Settings", "Integrations", "Meta Ads"]}
         title="Meta Ads"
-        subtitle="Link Meta Ads reporting and configure Conversions API delivery for CRM pipeline stages."
+
         actions={
           <Button size="sm" variant="outline" asChild>
             <Link href="/settings/integrations">Back to integrations</Link>

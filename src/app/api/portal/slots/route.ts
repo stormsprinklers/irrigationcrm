@@ -1,3 +1,4 @@
+import { resolveCompanyTimezone } from "@/lib/datetime/zoned";
 import { NextResponse } from "next/server";
 import {
   requirePortalCustomer,
@@ -14,5 +15,5 @@ export async function GET() {
   }
 
   const slots = await getPortalAvailableSlots(ctx.company);
-  return NextResponse.json({ slots });
+  return NextResponse.json({ slots, timeZone: resolveCompanyTimezone(ctx.company.timezone) });
 }

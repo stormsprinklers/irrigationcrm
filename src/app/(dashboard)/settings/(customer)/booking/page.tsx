@@ -79,8 +79,13 @@ function WindowsEditor({
 }
 
 export default function SettingsBookingPage() {
-  const { company, setCompany, loading, saving, save } = useCompanySettings();
+  const { company, setCompany, loading, saving, save, failed, reloadSettings } = useCompanySettings();
 
+  if (failed) return (
+    <div role="alert" className="p-6 text-sm">
+      Could not load settings. <button className="underline" onClick={reloadSettings}>Retry</button>
+    </div>
+  );
   if (loading || !company) {
     return (
       <ContentArea className="max-w-2xl">
@@ -117,22 +122,11 @@ export default function SettingsBookingPage() {
       <PageHeader
         breadcrumb={["Settings", "Booking"]}
         title="Online booking"
-        actions={
-          <Button size="sm" onClick={() => save(company)} disabled={saving}>
-            {saving ? "Saving..." : "Save"}
-          </Button>
-        }
       />
       <div className="space-y-4 rounded-lg border border-border bg-white p-6">
         <div>
           <h3 className="font-semibold">Website booking</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Storm&apos;s live site already has a full booker: zip code, then service (repair,
-            seasonal, or install), then Housecall Pro availability, then contact and address. That
-            creates a Housecall Pro job. Winterization is a separate week request — no day or time
-            slot. Radar is not connected to that flow; these URLs are only used in SMS, email, and
-            campaigns while you finish Radar.
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{company.websiteBookingUrl ? "Link configured" : "No website link"} · Customers book through your website.</p>
         </div>
         <div>
           <label className="text-sm text-muted-foreground">Online booking URL</label>
@@ -142,10 +136,7 @@ export default function SettingsBookingPage() {
             onChange={(e) => setCompany({ ...company, websiteBookingUrl: e.target.value })}
             placeholder="https://www.stormsprinklers.com/booking"
           />
-          <p className="mt-1 text-xs text-muted-foreground">
-            Used for <code className="text-xs">{`{booking_link}`}</code> in notifications and
-            campaigns (unless a campaign override is set).
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">Used for <code>{`{booking_link}`}</code> unless a campaign overrides it.</p>
         </div>
         <div>
           <label className="text-sm text-muted-foreground">Winterization booking URL (optional)</label>
@@ -157,10 +148,7 @@ export default function SettingsBookingPage() {
             }
             placeholder="https://www.stormsprinklers.com/book-winterization"
           />
-          <p className="mt-1 text-xs text-muted-foreground">
-            Available as a campaign link for winterization week requests. Lead acknowledgements for
-            winterization still do not include a booking link.
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">Winterization requests select a week. Acknowledgements omit the link.</p>
         </div>
         {customerFacingUrl ? (
           <p className="text-sm text-muted-foreground">Customer-facing booking link: {customerFacingUrl}</p>
@@ -170,11 +158,7 @@ export default function SettingsBookingPage() {
       <div className="mt-6 space-y-4 rounded-lg border border-border bg-white p-6">
         <div>
           <h3 className="font-semibold">Radar booking</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Radar&apos;s own public booker (/book/slug on this company&apos;s customer domain). It is
-            not on the Storm website and does not create Housecall Pro jobs. When you switch off
-            Housecall Pro, customers can use this page instead of the website URL above.
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{company.onlineBookingEnabled ? "Enabled" : "Disabled"} · Bookings go to the Radar schedule.</p>
         </div>
         <label className="flex items-center gap-3 text-sm">
           <Checkbox
@@ -235,24 +219,15 @@ export default function SettingsBookingPage() {
               setCompany({ ...company, onlineBookingSlotMinutes: Number(e.target.value) })
             }
           />
-          <p className="mt-1 text-xs text-muted-foreground">
-            Storm&apos;s website books 180-minute Housecall Pro jobs (45 minutes for
-            winterization). Set Radar to 180 when you want on-site visits to match that window.
-            Virtual consults stay 30 minutes.
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">Virtual consultations last 30 minutes.</p>
         </div>
         <p className="text-sm text-muted-foreground">Radar public URL: {radarBookingUrl}</p>
       </div>
 
-      <BookingPeopleAndMeet />
-
       <div className="mt-6 space-y-4 rounded-lg border border-border bg-white p-6">
         <div>
-          <h3 className="font-semibold">Open Time Slots</h3>
-          <p className="text-sm text-muted-foreground">
-            Dashed boxes on the schedule Day view from each person&apos;s work hours intersected
-            with these division booking windows.
-          </p>
+          <h3 className="font-semibold">Open time slots</h3>
+          <p className="mt-1 text-sm text-muted-foreground">Shows available times on the day schedule.</p>
         </div>
         <div>
           <label className="text-sm font-medium">Default arrival window (hours)</label>
@@ -307,6 +282,10 @@ export default function SettingsBookingPage() {
           Reset to defaults
         </Button>
       </div>
+      <div className="sticky bottom-0 flex justify-end border-t bg-background py-3">
+        <Button size="sm" onClick={() => save(company)} disabled={saving}>{saving ? "Saving..." : "Save booking settings"}</Button>
+      </div>
+      <BookingPeopleAndMeet />
     </ContentArea>
   );
 }
@@ -322,6 +301,10 @@ type BookingStaff = {
 
 function BookingPeopleAndMeet() {
   const [staff, setStaff] = useState<BookingStaff[]>([]);
+  const [staffState, setStaffState] = useState<"loading" | "error" | "ready">("loading");
+  const [calendarError, setCalendarError] = useState(false);
+  const [staffAttempt, retryStaff] = useState(0);
+  const [attempt, retry] = useState(0);
   const [savingStaff, setSavingStaff] = useState(false);
   const [calendar, setCalendar] = useState<{
     configured: boolean;
@@ -331,19 +314,36 @@ function BookingPeopleAndMeet() {
   const [disconnecting, setDisconnecting] = useState(false);
 
   useEffect(() => {
-    fetch("/api/settings/booking/staff")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.staff) setStaff(data.staff);
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch("/api/settings/booking/staff", { signal })
+      .then(async res => {
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (!Array.isArray(data.staff)) throw new Error();
+        if (!signal.aborted) {
+          setStaff(data.staff);
+          setStaffState("ready");
+        }
       })
-      .catch(() => {});
-    fetch("/api/settings/booking/google-calendar/status")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data) setCalendar(data);
-      })
-      .catch(() => {});
+      .catch(() => { if (!signal.aborted) setStaffState("error"); });
+    return () => controller.abort();
+  }, [staffAttempt]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch("/api/settings/booking/google-calendar/status", { signal })
+      .then(async res => {
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (!signal.aborted) { setCalendar(data); setCalendarError(false); }
+      })
+      .catch(() => { if (!signal.aborted) setCalendarError(true); });
+    return () => controller.abort();
+  }, [attempt]);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("calendar") === "connected") {
       toast.success("Google Calendar connected");
@@ -393,17 +393,14 @@ function BookingPeopleAndMeet() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="font-semibold">Who can take online bookings</h3>
-            <p className="text-sm text-muted-foreground">
-              Only checked people appear on Radar&apos;s public calendar — not the marketing
-              website, which still books through Housecall Pro. Slots use their work hours and skip
-              times they already have assigned visits or approved time off.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">Only selected staff appear on Radar’s booking page. Busy times and approved leave are excluded.</p>
           </div>
-          <Button size="sm" onClick={saveStaff} disabled={savingStaff}>
+          <Button size="sm" onClick={saveStaff} disabled={savingStaff || staffState !== "ready" || !staff.length}>
             {savingStaff ? "Saving..." : "Save people"}
           </Button>
         </div>
-        {staff.length === 0 ? (
+        {staffState === "error" ? <p role="alert">Could not load staff. <button className="underline" onClick={() => retryStaff(n => n + 1)}>Retry</button></p>
+        : staffState === "loading" ? <p role="status">Loading staff...</p> : staff.length === 0 ? (
           <p className="text-sm text-muted-foreground">No employees found.</p>
         ) : (
           <div className="space-y-2">
@@ -443,7 +440,7 @@ function BookingPeopleAndMeet() {
             the customer (and assigned person) automatically.
           </p>
         </div>
-        {calendar?.connected ? (
+        {calendarError ? <p role="alert">Could not load calendar status. <button className="underline" onClick={() => retry(n => n + 1)}>Retry</button></p> : !calendar ? <p role="status">Checking calendar...</p> : calendar.connected ? (
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm">
               Connected{calendar.email ? ` as ${calendar.email}` : ""}.

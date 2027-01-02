@@ -6,7 +6,7 @@ import { stormBrand } from "@/lib/branding";
 import {
   type BrandPalette,
   DEFAULT_BRAND_PALETTE,
-  contrastForeground,
+  dashboardForeground,
   resolveBrandPalette,
 } from "@/lib/brand-palette";
 import { irrigationFeaturesEnabled as resolveIrrigationFeatures } from "@/lib/company/features";
@@ -43,7 +43,7 @@ function applyBrandCss(palette: BrandPalette) {
   const { primary, secondary, soft, panel, accent } = palette;
 
   root.style.setProperty("--primary", primary);
-  root.style.setProperty("--primary-foreground", contrastForeground(primary));
+  root.style.setProperty("--primary-foreground", dashboardForeground(primary));
   root.style.setProperty("--ring", primary);
 
   root.style.setProperty("--secondary", soft);

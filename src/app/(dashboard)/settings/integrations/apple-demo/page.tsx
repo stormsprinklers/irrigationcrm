@@ -89,7 +89,7 @@ export default function AppleDemoIntegrationsPage() {
       <PageHeader
         breadcrumb={["Settings", "Integrations", "Apple demo"]}
         title="Apple demo account"
-        subtitle="Create an isolated review company with sample data and a technician login. Disable anytime after review."
+        subtitle="Creates an isolated company with sample data."
         actions={
           <Button size="sm" variant="outline" asChild>
             <Link href="/settings/integrations">Back to integrations</Link>

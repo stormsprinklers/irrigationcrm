@@ -78,7 +78,7 @@ export default function HolidayLightingSalesReportPage() {
       <PageHeader
         breadcrumb={["Reporting", "Holiday lighting sales"]}
         title="Holiday lighting sales"
-        subtitle="Compare quote performance by the employee who sent each estimate. The selected time span is based on the estimate sent date."
+        subtitle="Grouped by sender and date sent."
         actions={
           <ReportDateRangeControl
             value={range}

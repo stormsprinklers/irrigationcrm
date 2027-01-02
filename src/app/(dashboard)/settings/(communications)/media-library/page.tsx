@@ -70,7 +70,7 @@ export default function MediaLibrarySettingsPage() {
       <PageHeader
         breadcrumb={["Settings", "Communications", "Media library"]}
         title="Media library"
-        subtitle="Photos available across email campaigns, Google Business posts, and more."
+
         actions={
           <label className="inline-flex cursor-pointer">
             <input

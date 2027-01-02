@@ -28,6 +28,7 @@ export function assertVisitReschedulable(status: VisitStatus) {
 export async function getPortalAvailableSlots(company: PortalCompany) {
   return getAvailableSlots({
     companyId: company.id,
+    timeZone: company.timezone,
     businessHours: (company.businessHours as Record<string, unknown>) ?? DEFAULT_BUSINESS_HOURS,
     bookingLeadTimeHours: company.bookingLeadTimeHours,
   });

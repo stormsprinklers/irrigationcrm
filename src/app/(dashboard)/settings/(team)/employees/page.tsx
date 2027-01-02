@@ -7,7 +7,7 @@ export default function EmployeesSettingsPage() {
     <ContentArea className="max-w-5xl">
       <PageHeader
         title="Employees"
-        subtitle="Manage team members, roles, photos, service area assignments, and crews."
+
       />
       <EmployeeList />
     </ContentArea>

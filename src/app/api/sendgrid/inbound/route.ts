@@ -1,3 +1,4 @@
+import { operationFailure } from "@/lib/security/operation-failure";
 import { NextRequest, NextResponse } from "next/server";
 import { EmailFolder, Scope } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -166,7 +167,7 @@ export async function POST(request: NextRequest) {
     try {
       await saveInboundAttachments(company.id, emailMessage.id, formData);
     } catch (error) {
-      console.error("Inbound email attachment save failed", error);
+      operationFailure("email.attachment");
     }
   }
 
@@ -175,7 +176,7 @@ export async function POST(request: NextRequest) {
     emailId: emailMessage.id,
     fromEmail: fromAddress,
     subject,
-  }).catch((err) => console.error("In-app notification failed for inbound email", err));
+  }).catch(() => operationFailure("email.notice"));
 
   if (customer?.id) {
     void import("@/lib/marketing/flow-engine")
@@ -187,7 +188,7 @@ export async function POST(request: NextRequest) {
           channel: "email",
         })
       )
-      .catch((err) => console.error("Campaign wait reply check failed", err));
+      .catch(() => operationFailure("email.reply"));
   }
 
   return NextResponse.json({ ok: true });

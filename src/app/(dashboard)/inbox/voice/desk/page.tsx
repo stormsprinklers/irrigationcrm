@@ -12,7 +12,7 @@ export default function CsrDeskPage() {
       <PageHeader
         breadcrumb={["Inbox", "Voice", "CSR Desk"]}
         title="CSR Desk"
-        subtitle="Take calls, book appointments, and manage the queue"
+
         className="mb-2 shrink-0"
       />
       {bookedVisitId ? (

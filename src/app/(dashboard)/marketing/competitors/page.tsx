@@ -8,7 +8,7 @@ export default function MarketingCompetitorsPage() {
       <PageHeader
         breadcrumb={["Marketing", "Competitor Analysis"]}
         title="Competitor Analysis"
-        subtitle="Compare local competitors, audit their digital presence, and model GBP location coverage."
+
       />
       <CompetitorAnalysisDashboard />
     </ContentArea>

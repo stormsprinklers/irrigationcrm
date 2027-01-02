@@ -178,13 +178,11 @@ export function PwaProvider({ nativeShell = false }: { nativeShell?: boolean }) 
       setShowPushPrompt(false);
       return;
     }
-    setShowPushPrompt(
-      pushState === "prompt" ||
-        pushState === "needs-install" ||
-        pushState === "unconfigured" ||
-        pushState === "error"
-    );
-  }, [authenticated, employeeSurface, pushState]);
+    const key = "radar-push-dismissed-" + session?.user?.id;
+    let dismissed = false;
+    try { dismissed = localStorage.getItem(key) === "1"; } catch { /* Storage may be disabled. */ }
+    setShowPushPrompt(!dismissed && pushState === "prompt");
+  }, [authenticated, employeeSurface, pushState, session?.user?.id]);
 
   async function enablePush() {
     if (!canUseNotifications) {
@@ -268,13 +266,7 @@ export function PwaProvider({ nativeShell = false }: { nativeShell?: boolean }) 
             <div className="min-w-0 flex-1 space-y-2">
               <p className="text-sm font-medium text-storm-navy">Enable notifications</p>
               <p className="text-xs text-muted-foreground">
-                {pushState === "needs-install"
-                  ? "Install Radar to your Home Screen first, then open it from there to turn on alerts."
-                  : pushState === "unconfigured"
-                    ? "Background notifications need VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY configured on the server."
-                    : pushState === "error"
-                      ? "Radar could not verify this browser's background-notification subscription. Try again."
-                      : "Get SMS, leads, and other alerts even when Radar is in the background or closed."}
+                Get alerts on this device.
               </p>
               {pushState === "prompt" || pushState === "error" ? (
                 <Button size="sm" onClick={() => void enablePush()} disabled={enabling}>
@@ -291,6 +283,7 @@ export function PwaProvider({ nativeShell = false }: { nativeShell?: boolean }) 
               className="rounded-md p-1 text-muted-foreground hover:bg-muted"
               aria-label="Dismiss"
               onClick={() => {
+                try { localStorage.setItem("radar-push-dismissed-" + session?.user?.id, "1"); } catch { /* Optional preference. */ }
                 setShowPushPrompt(false);
               }}
             >

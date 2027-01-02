@@ -90,6 +90,8 @@ export default function CustomersPageContent({ segment }: Props) {
     status: "ACTIVE",
     segment,
   }));
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -113,7 +115,9 @@ export default function CustomersPageContent({ segment }: Props) {
     if (!res.ok) throw new Error("Failed to load");
     const data = await res.json();
     if (!signal?.aborted) {
-      setCustomers(data.customers ?? []);
+      if (!Array.isArray(data.customers)) throw new Error("Missing customer data");
+      setFailed(false);
+      setCustomers(data.customers);
       setTotal(data.total ?? 0);
       if (pageIndex > 0 && data.total > 0 && !data.customers?.length) {
         setPageIndex(Math.max(0, Math.ceil(data.total / pageSize) - 1));
@@ -135,8 +139,10 @@ export default function CustomersPageContent({ segment }: Props) {
     let cancelled = false;
     const controller = new AbortController();
     const timer = setTimeout(() => {
+      setLoading(true);
       load(filters, controller.signal)
         .catch(() => {
+          if (!controller.signal.aborted) setFailed(true);
           if (!controller.signal.aborted) toast.error(isContacts ? "Failed to load contacts" : "Failed to load customers");
         })
         .finally(() => {
@@ -148,7 +154,7 @@ export default function CustomersPageContent({ segment }: Props) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [filters, load, isContacts]);
+  }, [filters, load, isContacts, attempt]);
 
   const selectedCustomers = useMemo(
     () => customers.filter((c) => selectedIds.includes(c.id)),
@@ -465,7 +471,7 @@ export default function CustomersPageContent({ segment }: Props) {
         </div>
       )}
 
-      {loading ? (
+      {failed && !loading ? <p role="alert">Could not load the list. <button className="underline" onClick={() => retry(n => n + 1)}>Retry</button></p> : loading ? (
         <p className="text-sm text-muted-foreground">
           {isContacts ? "Loading contacts..." : "Loading customers..."}
         </p>

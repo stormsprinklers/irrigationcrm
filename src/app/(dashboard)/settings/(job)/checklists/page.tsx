@@ -8,14 +8,19 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useCompanySettings } from "@/components/settings/useCompanySettings";
 
 export default function ChecklistsSettingsPage() {
-  const { company, setCompany, loading, saving, save } = useCompanySettings();
+  const { company, setCompany, loading, saving, save, failed, reloadSettings } = useCompanySettings();
 
+  if (failed) return (
+    <div role="alert" className="p-6 text-sm">
+      Could not load settings. <button className="underline" onClick={reloadSettings}>Retry</button>
+    </div>
+  );
   return (
     <ContentArea className="max-w-4xl">
       <PageHeader
         breadcrumb={["Settings", "Visits", "Checklists"]}
         title="Checklists"
-        subtitle="Create checklists technicians complete on visits. Control when they apply and whether they are required to finish."
+
         actions={
           company ? (
             <Button size="sm" onClick={() => save(company)} disabled={saving}>

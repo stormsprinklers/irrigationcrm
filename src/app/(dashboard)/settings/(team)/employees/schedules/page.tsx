@@ -7,7 +7,7 @@ export default function EmployeeWorkHoursSettingsPage() {
     <ContentArea className="max-w-4xl">
       <PageHeader
         title="Work hours"
-        subtitle="Set which days each technician works. Off hours show as OFF on the schedule and cannot be booked."
+        subtitle="Customers cannot book off-hours."
       />
       <TeamWorkHoursPanel />
     </ContentArea>

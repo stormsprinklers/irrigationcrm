@@ -117,7 +117,7 @@ export default function SettingsVoicePage() {
       <PageHeader
         breadcrumb={["Settings", "Voice"]}
         title="Voice"
-        subtitle="Browser softphone, call routing, and Twilio webhooks"
+
       />
 
       <section className="mb-6 rounded-lg border border-border bg-white p-6">

@@ -29,7 +29,7 @@ export default function SettingsAppearancePage() {
       <PageHeader
         breadcrumb={["Settings", "Appearance"]}
         title="Appearance"
-        subtitle="Choose how Irrigation CRM looks on this device"
+        subtitle="Applies to this device."
       />
 
       <section className="mb-6 rounded-lg border border-border bg-card p-6">

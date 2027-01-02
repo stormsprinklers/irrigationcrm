@@ -1,3 +1,4 @@
+import { operationFailure } from "@/lib/security/operation-failure";
 import { NextResponse } from "next/server";
 import { getPublicLiveTrack } from "@/lib/visits/live-tracking";
 
@@ -28,7 +29,7 @@ export async function GET(request: Request, { params }: Params) {
       },
     });
   } catch (error) {
-    console.error("Public track error:", error);
+    operationFailure("portal.track");
     return NextResponse.json({ error: "Failed to load tracking" }, { status: 500 });
   }
 }

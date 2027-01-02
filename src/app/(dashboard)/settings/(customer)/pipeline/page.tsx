@@ -87,7 +87,7 @@ export default function PipelineSettingsPage() {
       <PageHeader
         breadcrumb={["Settings", "Customer", "Pipeline"]}
         title="Pipeline follow-ups"
-        subtitle="Configure the three lead and qualified-lead follow-ups. Automation is off until you enable and save it."
+        subtitle="Follow-ups stay off until enabled and saved."
         actions={<Button onClick={() => void save()} disabled={saving || !settings}>{saving ? "Saving…" : "Save"}</Button>}
       />
       {loading || !settings ? <p className="text-sm text-muted-foreground">Loading…</p> : (

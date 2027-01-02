@@ -96,7 +96,7 @@ export default function SettingsCompensationPage() {
       <PageHeader
         breadcrumb={["Settings", "Compensation"]}
         title="Compensation"
-        subtitle="Company-wide pay defaults, commission basis, and overtime rules"
+
       />
 
       <form onSubmit={handleSave} className="space-y-6">

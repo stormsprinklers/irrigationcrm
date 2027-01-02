@@ -1,4 +1,5 @@
 "use client";
+import { useDialogFocus } from "@/components/ui/useDialogFocus";
 import { useCompanyBrand } from "@/components/layout/CompanyBrandProvider";
 import { isHolidayLightingCompany } from "@/lib/company/industry";
 
@@ -9,14 +10,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { CustomerDTO, CustomerPropertyDTO } from "@/lib/customers/types";
-import { zonedDateInputValue, zonedWallTimeInputToUtc } from "@/lib/datetime/zoned";
+import { draftWindow } from "@/lib/schedule/draft-window";
+import { zonedWallTimeInputToUtc } from "@/lib/datetime/zoned";
 
 const selectClassName =
   "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 
 function defaultVisitTimes(timeZone: string) {
-  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
-  return { date: zonedDateInputValue(tomorrow, timeZone), startTime: "09:00", endTime: "11:00" };
+  return { date: draftWindow(timeZone).date, startTime: "09:00", endTime: "11:00" };
 }
 
 type Props = {
@@ -27,11 +28,20 @@ type Props = {
 };
 
 export function CreateCustomerVisitModal({ open, onClose, customer, properties }: Props) {
+  const [saving, setSaving] = useState(false);
+  const panel = useDialogFocus(open);
+  useEffect(() => {
+    if (!open || saving) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [open, saving, onClose]);
   const { brand } = useCompanyBrand();
   const holiday = isHolidayLightingCompany(brand);
   const router = useRouter();
   const defaults = defaultVisitTimes(brand.timezone);
-  const [saving, setSaving] = useState(false);
   const [filterOptions, setFilterOptions] = useState<{
     serviceAreas: { id: string; name: string }[];
     employees: { id: string; name: string }[];
@@ -48,14 +58,14 @@ export function CreateCustomerVisitModal({ open, onClose, customer, properties }
     propertyId: primaryProperty?.id ?? "",
     zip: primaryProperty?.zip ?? customer.zip ?? "",
     isCallback: false,
-    notifyCustomer: true,
+    notifyCustomer: false,
   });
 
   useEffect(() => {
     if (!open) return;
     setForm(f => ({
       ...f,
-      notifyCustomer: true,
+      notifyCustomer: false,
       ...(holiday ? { title: f.title || "Holiday lighting appointment", division: "HOLIDAY_LIGHTS" as const } : {}),
     }));
   }, [open, holiday]);
@@ -63,7 +73,7 @@ export function CreateCustomerVisitModal({ open, onClose, customer, properties }
   useEffect(() => {
     if (!open) return;
     fetch("/api/schedule/filters")
-      .then((r) => r.json())
+      .then(r => { if (!r.ok) throw new Error(); return r.json(); })
       .then((data) => {
         setFilterOptions({
           serviceAreas: data.serviceAreas ?? [],
@@ -93,8 +103,8 @@ export function CreateCustomerVisitModal({ open, onClose, customer, properties }
   if (customer.doNotService) {
     return (
       <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-        <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close" onClick={onClose} />
-        <div className="relative z-10 w-full max-w-md rounded-lg border bg-background p-6 shadow-lg">
+        <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close" disabled={saving} onClick={onClose} />
+        <div ref={panel} role="dialog" aria-modal="true" aria-label="Schedule visit" className="relative z-10 max-h-[90dvh] overflow-y-auto w-full max-w-md rounded-lg border bg-background p-6 shadow-lg">
           <h2 className="text-lg font-semibold text-destructive">Do not service</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             {customer.name} is marked DO NOT SERVICE. Appointments cannot be booked until that flag
@@ -110,6 +120,7 @@ export function CreateCustomerVisitModal({ open, onClose, customer, properties }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     if (!form.title.trim()) {
       toast.error("Title is required");
       return;
@@ -168,6 +179,8 @@ export function CreateCustomerVisitModal({ open, onClose, customer, properties }
       if (visit.warning) toast.warning(visit.warning);
       onClose();
       router.push(`/visits/${visit.id}`);
+    } catch {
+      toast.error("Could not confirm the visit. Check the schedule before trying again.");
     } finally {
       setSaving(false);
     }
@@ -175,11 +188,11 @@ export function CreateCustomerVisitModal({ open, onClose, customer, properties }
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-md rounded-lg border bg-background shadow-lg">
+      <button type="button" className="absolute inset-0 bg-black/40" aria-label="Close" disabled={saving} onClick={onClose} />
+      <div ref={panel} role="dialog" aria-modal="true" aria-label="Schedule visit" className="relative z-10 max-h-[90dvh] overflow-y-auto w-full max-w-md rounded-lg border bg-background shadow-lg">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <h2 className="font-semibold">Add visit for {customer.name}</h2>
-          <Button variant="ghost" size="icon" onClick={onClose}>
+          <Button aria-label="Close" disabled={saving} variant="ghost" size="icon" onClick={onClose}>
             <X className="h-4 w-4" />
           </Button>
         </div>
@@ -297,7 +310,7 @@ export function CreateCustomerVisitModal({ open, onClose, customer, properties }
             <Button type="submit" disabled={saving}>
               {saving ? "Creating..." : "Create visit"}
             </Button>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" disabled={saving} onClick={onClose}>
               Cancel
             </Button>
           </div>

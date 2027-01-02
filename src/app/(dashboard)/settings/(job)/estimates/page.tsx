@@ -170,7 +170,7 @@ export default function SettingsEstimatesPage() {
       <PageHeader
         breadcrumb={["Settings", "Estimates"]}
         title="Estimates"
-        subtitle="Default expiry, holiday job minimums, customer warranty copy, and portal deposits"
+
       />
 
       <form onSubmit={handleSave} className="space-y-6">

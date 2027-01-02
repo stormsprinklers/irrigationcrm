@@ -15,7 +15,7 @@ export default function MarketingSeoPage() {
       <PageHeader
         breadcrumb={["Marketing", "SEO"]}
         title="SEO"
-        subtitle="Organic search visibility, rankings, and site health."
+
         actions={<MarketingPdfExport kind="seo" defaultDays={30} />}
       />
 

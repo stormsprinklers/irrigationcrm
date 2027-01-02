@@ -1,3 +1,4 @@
+import { pageWindow } from "@/lib/list-page";
 import { holidayVisitPlan } from "@/lib/holiday-lighting/visit-plan";
 import { expireEnRouteVisits } from "./en-route-timeout";
 import { Division, Prisma, VisitStatus } from "@prisma/client";
@@ -5,7 +6,7 @@ import { formatVisitEtaPayload } from "@/lib/maps/eta";
 import { prisma } from "@/lib/prisma";
 import { isFieldRole } from "@/lib/employees";
 import { getUserCrewIds } from "@/lib/field/access";
-import { sumDiscounts, sumLineItems, toNumber } from "./totals";
+import { computeTotals, sumDiscounts, sumLineItems, toNumber } from "./totals";
 import type { ScheduleFilters, VisitDTO } from "./types";
 import { attachEstimateInvoicesForVisit } from "@/lib/estimates/attach-invoices-to-visit";
 import {
@@ -260,7 +261,7 @@ function serializeVisitWithProperty(
       createdAt: note.createdAt.toISOString(),
     })),
     subtotal,
-    total: Math.max(0, subtotal - discountTotal),
+    total: computeTotals(subtotal, discountTotal).total,
     enRouteEtaSeconds: visit.enRouteEtaSeconds,
     enRouteEtaAt: visit.enRouteEtaAt?.toISOString() ?? null,
     enRouteCalculatedAt: visit.enRouteCalculatedAt?.toISOString() ?? null,
@@ -359,7 +360,7 @@ export type VisitListFilters = {
 
 export async function listVisitsForCompany(
   companyId: string,
-  filters?: VisitListFilters
+  filters?: VisitListFilters & { page?: number }
 ) {
   await expireEnRouteVisits(companyId);
   const where: Prisma.VisitWhereInput = { companyId };
@@ -382,13 +383,31 @@ export async function listVisitsForCompany(
     where.AND = [filters.extraWhere];
   }
 
+  if (filters?.page) {
+    const visits = await prisma.visit.findMany({
+      where, ...pageWindow(filters.page), orderBy: [{ startAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true, title: true, startAt: true, status: true,
+        customer: { select: { id: true, name: true, doNotService: true } },
+        lineItems: { select: { quantity: true, unitPrice: true, total: true } },
+        discounts: { select: { type: true, amount: true } },
+      },
+    });
+    return {
+      rows: visits.map(({ lineItems, discounts, ...visit }) => {
+        const subtotal = sumLineItems(lineItems);
+        return { ...visit, total: computeTotals(subtotal, sumDiscounts(subtotal, discounts)).total };
+      }),
+      total: await prisma.visit.count({ where }),
+    };
+  }
   const visits = await prisma.visit.findMany({
     where,
     include: visitInclude,
     orderBy: { startAt: "desc" },
     take: 200,
   });
-  return serializeVisits(visits);
+  return { rows: await serializeVisits(visits), total: visits.length };
 }
 
 export async function listVisits(
@@ -426,7 +445,7 @@ export async function getScheduleSummary(
   for (const visit of visits) {
     const subtotal = sumLineItems(visit.lineItems);
     const discountTotal = sumDiscounts(subtotal, visit.discounts);
-    revenue += Math.max(0, subtotal - discountTotal);
+    revenue += computeTotals(subtotal, discountTotal).total;
     totalMinutes += Math.max(0, (visit.endAt.getTime() - visit.startAt.getTime()) / 60000);
   }
 
@@ -615,9 +634,18 @@ export async function serializeVisitDetail(
   };
 }
 
-export async function nextInvoiceNumber(companyId: string) {
-  const count = await prisma.invoice.count({ where: { companyId } });
-  return `INV-${String(count + 1).padStart(5, "0")}`;
+export async function nextInvoiceNumber(companyId: string, db: Pick<Prisma.TransactionClient, "$queryRaw"> = prisma) {
+  const [row] = await db.$queryRaw<{ lastNumber: bigint }[]>`
+    INSERT INTO "InvoiceCounter" ("companyId", "lastNumber")
+    SELECT input.id, COALESCE(max(substring(i."invoiceNumber" from '^INV-([0-9]{1,18})$')::bigint), 0) + 1
+      FROM (VALUES (${companyId}::text)) AS input(id)
+      LEFT JOIN "Invoice" i ON i."companyId" = input.id
+      GROUP BY input.id
+    ON CONFLICT ("companyId") DO UPDATE
+      SET "lastNumber" = GREATEST("InvoiceCounter"."lastNumber" + 1, EXCLUDED."lastNumber")
+    RETURNING "lastNumber"
+  `;
+  return "INV-" + String(row.lastNumber).padStart(5, "0");
 }
 
 export { serializeVisit as serializeJob, listVisits as listScheduleJobs, visitInclude as jobInclude };

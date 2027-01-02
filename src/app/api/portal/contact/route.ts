@@ -1,3 +1,4 @@
+import { operationFailure } from "@/lib/security/operation-failure";
 import { NextRequest, NextResponse } from "next/server";
 import { AppNotificationType, UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -111,7 +112,7 @@ export async function POST(request: NextRequest) {
         }
       );
     } catch (err) {
-      console.error("[portal-contact] support email failed", err);
+      operationFailure("portal.contact");
     }
   }
 

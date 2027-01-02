@@ -1,6 +1,7 @@
 "use client";
 import { companyAIName } from "@/lib/company/industry";
 
+import { settingsChanges, settingsRequest } from "@/lib/company/settings-changes";
 import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2, Copy, Check } from "lucide-react";
 import { toast } from "sonner";
@@ -15,7 +16,6 @@ import { Switch } from "@/components/ui/switch";
 import {
   DEFAULT_BRAND_PALETTE,
   resolveBrandPalette,
-  sanitizeBrandPalette,
   type BrandPalette,
 } from "@/lib/brand-palette";
 import { DEFAULT_BUSINESS_HOURS, type BusinessHoursDay, type CompanySettingsDTO } from "@/lib/company/types";
@@ -92,6 +92,9 @@ export function CompanySettingsInner() {
   const aiName = companyAIName(brand.companyName);
   const { refresh: refreshBrand } = useCompanyBrand();
   const [tab, setTab] = useState<(typeof profileTabs)[number]>("Profile");
+  const baseline = useRef<CompanySettingsDTO | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   const [company, setCompany] = useState<CompanySettingsDTO | null>(null);
   const [activeMaintenanceEnrollmentCount, setActiveMaintenanceEnrollmentCount] = useState(0);
   const [hours, setHours] = useState<Record<string, BusinessHoursDay>>(DEFAULT_BUSINESS_HOURS);
@@ -116,9 +119,13 @@ export function CompanySettingsInner() {
   const bimiCertInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    fetch("/api/settings/company")
-      .then((r) => r.json())
+    const controller = new AbortController();
+    fetch("/api/settings/company", { signal: controller.signal })
+      .then(r => { if (!r.ok) throw new Error(); return r.json(); })
       .then((data) => {
+        if (controller.signal.aborted) return;
+        if (!data?.id) throw new Error();
+        baseline.current = data;
         setCompany(data);
         setActiveMaintenanceEnrollmentCount(
           typeof data.activeMaintenanceEnrollmentCount === "number"
@@ -129,8 +136,16 @@ export function CompanySettingsInner() {
           setHours({ ...DEFAULT_BUSINESS_HOURS, ...(data.businessHours as Record<string, BusinessHoursDay>) });
         }
       })
-      .catch(() => toast.error("Failed to load company settings"));
-  }, []);
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [attempt]);
+
+  function syncAsset(data: CompanySettingsDTO, key: keyof CompanySettingsDTO) {
+    const original = baseline.current;
+    if (!original || !data || data.id !== original.id) throw new Error("Could not confirm the updated asset");
+    baseline.current = { ...original, [key]: data[key] };
+    setCompany(current => current ? { ...current, [key]: data[key] } : current);
+  }
 
   function updatePalette(patch: Partial<BrandPalette>) {
     if (!company) return;
@@ -157,17 +172,14 @@ export function CompanySettingsInner() {
   }
 
   async function save() {
-    if (!company) return;
+    const original = baseline.current;
+    if (!original || !company || saving) return;
+    const previousHours = { ...DEFAULT_BUSINESS_HOURS, ...(original.businessHours as Record<string, BusinessHoursDay> | null) };
+    const hoursChanged = JSON.stringify(previousHours) !== JSON.stringify(hours);
+    const payload = settingsRequest(original, hoursChanged ? { ...company, businessHours: hours } : company);
+    if (!payload) { toast.message("No changes to save"); return; }
     setSaving(true);
     try {
-      const palette = sanitizeBrandPalette(resolveBrandPalette(company));
-      const payload = {
-        ...company,
-        businessHours: hours,
-        brandPrimaryColor: palette.primary,
-        brandSecondaryColor: palette.secondary,
-        brandPalette: palette,
-      };
       const res = await fetch("/api/settings/company", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -182,7 +194,10 @@ export function CompanySettingsInner() {
       if (typeof data.activeMaintenanceEnrollmentCount === "number") {
         setActiveMaintenanceEnrollmentCount(data.activeMaintenanceEnrollmentCount);
       }
-      setCompany(data);
+      if (data?.id !== original.id) throw new Error("Could not confirm the saved settings");
+      baseline.current = data;
+      setCompany(current => current ? { ...data, ...settingsChanges(company, current) } : data);
+      setHours(current => current === hours ? { ...DEFAULT_BUSINESS_HOURS, ...data.businessHours } : current);
       await refreshBrand();
       toast.success("Company settings saved");
     } catch (err) {
@@ -233,7 +248,7 @@ export function CompanySettingsInner() {
       const res = await fetch("/api/settings/company/email-logo", { method: "POST", body: formData });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Upload failed");
-      setCompany(data.company);
+      syncAsset(data.company, "emailLogoUrl");
       toast.success("Email logo updated");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed");
@@ -249,7 +264,7 @@ export function CompanySettingsInner() {
       const res = await fetch("/api/settings/company/email-logo", { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Remove failed");
-      setCompany(data.company);
+      syncAsset(data.company, "emailLogoUrl");
       toast.success("Email logo removed");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Remove failed");
@@ -266,7 +281,7 @@ export function CompanySettingsInner() {
       const res = await fetch("/api/settings/company/brand-logo", { method: "POST", body: formData });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Upload failed");
-      setCompany(data.company);
+      syncAsset(data.company, "brandLogoUrl");
       await refreshBrand();
       toast.success("CRM logo updated");
     } catch (err) {
@@ -283,7 +298,7 @@ export function CompanySettingsInner() {
       const res = await fetch("/api/settings/company/brand-logo", { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Remove failed");
-      setCompany(data.company);
+      syncAsset(data.company, "brandLogoUrl");
       await refreshBrand();
       toast.success("CRM logo removed");
     } catch (err) {
@@ -301,7 +316,7 @@ export function CompanySettingsInner() {
       const res = await fetch("/api/settings/company/bimi-logo", { method: "POST", body: formData });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Upload failed");
-      setCompany(data.company);
+      syncAsset(data.company, "bimiLogoUrl");
       toast.success("BIMI logo uploaded");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed");
@@ -317,7 +332,7 @@ export function CompanySettingsInner() {
       const res = await fetch("/api/settings/company/bimi-logo", { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Remove failed");
-      setCompany(data.company);
+      syncAsset(data.company, "bimiLogoUrl");
       toast.success("BIMI logo removed");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Remove failed");
@@ -337,7 +352,7 @@ export function CompanySettingsInner() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Upload failed");
-      setCompany(data.company);
+      syncAsset(data.company, "bimiCertificateUrl");
       toast.success("BIMI certificate uploaded");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Upload failed");
@@ -353,7 +368,7 @@ export function CompanySettingsInner() {
       const res = await fetch("/api/settings/company/bimi-certificate", { method: "DELETE" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Remove failed");
-      setCompany(data.company);
+      syncAsset(data.company, "bimiCertificateUrl");
       toast.success("BIMI certificate removed");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Remove failed");
@@ -377,7 +392,9 @@ export function CompanySettingsInner() {
     return (
       <ContentArea className="max-w-4xl">
         <PageHeader title="Company" />
-        <p className="text-sm text-muted-foreground">Loading...</p>
+        {failed ? <Button variant="outline" onClick={() => { setFailed(false); retry(n => n + 1); }}>
+          Retry loading company settings
+        </Button> : <p className="text-sm text-muted-foreground">Loading...</p>}
       </ContentArea>
     );
   }
@@ -676,10 +693,7 @@ export function CompanySettingsInner() {
         <section className="rounded-lg border border-border bg-white p-6 space-y-6">
           <div>
             <h3 className="text-lg font-semibold">CRM branding</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Logo and colors for this company in the staff CRM. Switch companies to edit another
-              brand&apos;s look.
-            </p>
+
           </div>
 
           <div>
@@ -732,10 +746,7 @@ export function CompanySettingsInner() {
                 ) : null}
               </div>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              PNG or WebP with a transparent background works best. If empty, the email logo is used,
-              then the default Storm logo.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">Transparent PNG or WebP. Defaults to your email logo.</p>
           </div>
 
           {(() => {
@@ -744,10 +755,7 @@ export function CompanySettingsInner() {
               <div className="space-y-4">
                 <div>
                   <h4 className="text-sm font-semibold">Brand palette</h4>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    These colors drive CRM chrome (buttons, cards, text) and seed the email campaign
-                    builder palette.
-                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">Used in Radar and campaign templates.</p>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <BrandColorField
@@ -883,11 +891,7 @@ export function CompanySettingsInner() {
         <section className="rounded-lg border border-border bg-white p-6 space-y-6">
           <div>
             <h3 className="text-lg font-semibold">Email branding</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Controls how outbound emails appear to customers (invoices, estimates, inbox, and campaigns).
-              Brand colors are set under the Branding tab and also seed campaign AI. The from address
-              itself is set under Settings → Inbox.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">Edit the sender address in Inbox settings.</p>
           </div>
 
           <div className="max-w-md">
@@ -945,16 +949,12 @@ export function CompanySettingsInner() {
                 ) : null}
               </div>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Square images work best (at least 96×96 px). This logo appears at the top of HTML email
-              bodies only — it does not set the circular avatar next to your name in Gmail, Yahoo, or
-              Apple Mail. Use the Inbox avatar (BIMI) section below for that.
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">Shown in email bodies. Set the inbox avatar below.</p>
           </div>
 
-          <div className="space-y-4 border-t border-border pt-6">
+          <details className="space-y-4 border-t border-border pt-6">
+            <summary className="cursor-pointer text-sm font-semibold">Advanced inbox avatar and DNS settings (BIMI)</summary>
             <div>
-              <h4 className="text-sm font-semibold">Inbox avatar (BIMI)</h4>
               <p className="mt-1 text-xs text-muted-foreground">
                 BIMI publishes a brand logo that supporting inboxes can show next to authenticated
                 mail. Upload a square SVG Tiny PS logo, optionally attach a VMC/CMC certificate, then
@@ -1250,7 +1250,7 @@ export function CompanySettingsInner() {
                 </>
               );
             })()}
-          </div>
+          </details>
         </section>
       ) : (
         <section className="rounded-lg border border-border bg-white p-6">

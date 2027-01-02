@@ -1,3 +1,5 @@
+import { canManageCampaigns } from "@/lib/marketing/access";
+import { forbiddenResponse } from "@/lib/api-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { CampaignChannel } from "@prisma/client";
 import { badRequestResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -9,6 +11,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(_request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const { id } = await params;
 
     const campaign = await prisma.campaign.findFirst({
@@ -31,6 +34,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
 export async function PUT(request: NextRequest, { params }: Params) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const { id } = await params;
     const body = await request.json();
     const steps = body.steps;

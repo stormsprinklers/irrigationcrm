@@ -1,4 +1,5 @@
 "use client";
+import { pollVisible } from "@/lib/poll";
 
 import {
   createContext,
@@ -133,28 +134,14 @@ export function InboxBadgesProvider({ children }: { children: ReactNode }) {
   }, [session?.user?.id]);
 
   useEffect(() => {
-    void refresh();
-    const interval = window.setInterval(() => {
-      void refresh();
-    }, 5_000);
+    const stop = pollVisible(refresh);
     const onChanged = () => void refresh();
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
     window.addEventListener(BADGES_CHANGED_EVENT, onChanged);
     window.addEventListener(TIME_OFF_CHANGED_EVENT, onChanged);
-    window.addEventListener("focus", onChanged);
-    window.addEventListener("pageshow", onChanged);
-    window.addEventListener("online", onChanged);
-    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
-      window.clearInterval(interval);
+      stop();
       window.removeEventListener(BADGES_CHANGED_EVENT, onChanged);
       window.removeEventListener(TIME_OFF_CHANGED_EVENT, onChanged);
-      window.removeEventListener("focus", onChanged);
-      window.removeEventListener("pageshow", onChanged);
-      window.removeEventListener("online", onChanged);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [refresh, pathname]);
 

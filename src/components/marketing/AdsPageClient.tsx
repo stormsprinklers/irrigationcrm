@@ -436,7 +436,7 @@ export function AdsPageClient() {
       <PageHeader
         breadcrumb={["Marketing", "Ads"]}
         title="Paid ads"
-        subtitle="Google PPC, Google LSA, and Meta — spend, leads, and campaign breakdowns."
+
         actions={
           <div className="flex items-center gap-2">
             <AdsReportExport rangeQuery={rangeQuery} />

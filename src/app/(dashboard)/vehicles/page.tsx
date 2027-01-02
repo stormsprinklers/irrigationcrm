@@ -138,7 +138,7 @@ export default function VehiclesPage() {
     <ContentArea>
       <PageHeader
         title="Vehicles & Equipment"
-        subtitle="Company vehicles, equipment, values, maintenance, and issues"
+
         actions={
           <div className="flex flex-wrap gap-2">
             <Button

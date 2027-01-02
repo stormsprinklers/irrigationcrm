@@ -13,7 +13,7 @@ export default function GoogleBusinessMarketingPage() {
       <PageHeader
         breadcrumb={["Marketing", "Google Business Profile"]}
         title="Google Business Profile"
-        subtitle="Track local visibility, calls, website clicks, direction requests, and geographic local pack rankings."
+
         actions={
           <>
             <MarketingPdfExport kind="google-business" defaultDays={28} />

@@ -1,3 +1,4 @@
+import { pageWindow } from "@/lib/list-page";
 import { AttributionFirstTouchMethod, LeadStatus, Prisma } from "@prisma/client";
 import { copyLeadFirstTouchToCustomer, recordTouchEvent } from "@/lib/attribution";
 import { parseLeadServiceAddress } from "@/lib/leads/address-from-notes";
@@ -47,27 +48,21 @@ export function serializeLead(lead: LeadPayload) {
 
 export async function listLeads(
   companyId: string,
-  filters?: { search?: string; status?: LeadStatus; category?: "STANDARD" | "GIVING" }
+  filters?: { page?: number; search?: string; status?: LeadStatus; category?: "STANDARD" | "GIVING" }
 ) {
   const category = filters?.category ?? "STANDARD";
   const where: Prisma.LeadWhereInput = {
     companyId,
     // Careers applications live in Hiring, not Customers → Leads
     AND: [
-      {
-        NOT: {
-          OR: [
-            { source: { equals: "careers", mode: "insensitive" } },
-            { externalId: { startsWith: "careers:" } },
-            ...(category === "STANDARD"
-              ? [{ source: { in: [...GIVING_LEAD_SOURCES], mode: "insensitive" as const } }]
-              : []),
-          ],
-        },
-      },
-      ...(category === "GIVING"
-        ? [{ source: { in: [...GIVING_LEAD_SOURCES], mode: "insensitive" as const } }]
-        : []),
+      // Negating a comparison against NULL drops ordinary manually entered leads.
+      { OR: [{ externalId: null }, { NOT: { externalId: { startsWith: "careers:" } } }] },
+      category === "GIVING"
+        ? { source: { in: [...GIVING_LEAD_SOURCES], mode: "insensitive" } }
+        : { OR: [
+            { source: null },
+            { NOT: { source: { in: ["careers", ...GIVING_LEAD_SOURCES], mode: "insensitive" } } },
+          ] },
     ],
   };
   if (filters?.status) where.status = filters.status;
@@ -82,10 +77,11 @@ export async function listLeads(
   const leads = await prisma.lead.findMany({
     where,
     include: leadInclude,
-    orderBy: { createdAt: "desc" },
-    take: 200,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...pageWindow(filters?.page, 200),
   });
-  return leads.map(serializeLead);
+  const rows = leads.map(serializeLead);
+  return { rows, total: filters?.page ? await prisma.lead.count({ where }) : rows.length };
 }
 
 export async function ensureLeadHasContact(
@@ -105,7 +101,7 @@ export async function ensureLeadHasContact(
         data: { status: LeadStatus.WON },
       });
     }
-    let customer = await prisma.customer.findUnique({ where: { id: lead.convertedCustomerId } });
+    let customer = await prisma.customer.findUnique({ where: { id: lead.convertedCustomerId, companyId } });
     if (customer) {
       if (givingProgramLead) return customer;
       if (customer.givingProgramOnly) {
@@ -118,7 +114,7 @@ export async function ensureLeadHasContact(
         companyId,
         customerId: customer.id,
         lead,
-      }).catch((error) => console.error("Lead pipeline update failed", error));
+      }).catch(() => console.error("Lead pipeline update failed"));
     }
     return customer;
   }
@@ -147,9 +143,14 @@ export async function ensureLeadHasContact(
   }
 
   const customer = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.lead.updateMany({
+      where: { id: leadId, companyId, convertedCustomerId: null },
+      data: { convertedCustomerId: null },
+    });
+    if (!claimed.count) return null;
     const contact = existing
       ? await tx.customer.update({
-          where: { id: existing.id },
+          where: { id: existing.id, companyId },
           data: {
             ...(!existing.phone && phone ? { phone } : {}),
             ...(!existing.email && email ? { email } : {}),
@@ -204,13 +205,18 @@ export async function ensureLeadHasContact(
     return contact;
   });
 
-  await copyLeadFirstTouchToCustomer(leadId, customer.id).catch(() => {});
+  if (!customer) {
+    const linked = await prisma.lead.findFirst({ where: { id: leadId, companyId }, select: { convertedCustomerId: true } });
+    return linked?.convertedCustomerId
+      ? prisma.customer.findFirst({ where: { id: linked.convertedCustomerId, companyId } }) : null;
+  }
+  await copyLeadFirstTouchToCustomer(leadId, customer.id).catch(() => console.error("Lead attribution failed"));
   if (givingProgramLead) return customer;
   await addCustomerToPipelineFromLead({
     companyId,
     customerId: customer.id,
     lead,
-  }).catch((error) => console.error("Lead pipeline update failed", error));
+  }).catch(() => console.error("Lead pipeline update failed"));
   return customer;
 }
 

@@ -74,7 +74,7 @@ export default function MarketingOverviewPage() {
       <PageHeader
         breadcrumb={["Marketing"]}
         title="Marketing"
-        subtitle="Campaigns, social, SEO, paid ads, and local presence."
+
         actions={
           <Button size="sm" asChild>
             <Link href="/marketing/campaigns/new">New campaign</Link>

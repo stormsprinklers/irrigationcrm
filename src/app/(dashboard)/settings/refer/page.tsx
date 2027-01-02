@@ -9,7 +9,7 @@ import { useCompanySettings } from "@/components/settings/useCompanySettings";
 import { toast } from "sonner";
 
 export default function SettingsReferPage() {
-  const { company, setCompany, loading, saving, save } = useCompanySettings();
+  const { company, setCompany, loading, saving, save, failed, reloadSettings } = useCompanySettings();
   const code = company?.referralCode ?? "STORM-REF";
 
   function copyCode() {
@@ -17,6 +17,11 @@ export default function SettingsReferPage() {
     toast.success("Referral code copied");
   }
 
+  if (failed) return (
+    <div role="alert" className="p-6 text-sm">
+      Could not load settings. <button className="underline" onClick={reloadSettings}>Retry</button>
+    </div>
+  );
   return (
     <ContentArea className="max-w-2xl">
       <PageHeader breadcrumb={["Settings", "Refer a Friend"]} title="Refer a Friend" />

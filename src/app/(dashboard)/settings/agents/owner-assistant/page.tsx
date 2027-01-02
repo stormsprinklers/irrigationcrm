@@ -250,7 +250,7 @@ export default function OwnerAssistantSettingsPage() {
   if (!token) {
     return (
       <ContentArea>
-        <PageHeader breadcrumb={["Settings", "Agents"]} title="Owner assistant" subtitle="Private phone and text access to a limited CRM assistant." />
+        <PageHeader breadcrumb={["Settings", "Agents"]} title="Owner assistant" subtitle="Private calls and texts only." />
         <div className="max-w-xl rounded-xl border bg-card p-6">
           <h2 className="font-semibold">Two-factor verification required</h2>
           <p className="mt-2 text-sm text-muted-foreground">Only an active administrator can view settings or activity.</p>
@@ -274,7 +274,7 @@ export default function OwnerAssistantSettingsPage() {
 
   return (
     <ContentArea>
-      <PageHeader breadcrumb={["Settings", "Agents"]} title="Owner assistant" subtitle="A private, admin-only assistant that responds only to your verified phone number." />
+      <PageHeader breadcrumb={["Settings", "Agents"]} title="Owner assistant" subtitle="Only your verified number can reach this assistant." />
       <div className="grid max-w-4xl gap-6">
         <section className="rounded-xl border bg-card p-5">
           <h2 className="font-semibold">Identity and access</h2>

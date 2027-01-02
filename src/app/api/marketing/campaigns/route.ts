@@ -1,3 +1,6 @@
+import { canManageCampaigns } from "@/lib/marketing/access";
+import { forbiddenResponse } from "@/lib/api-auth";
+import { saveRevision, validateRevision } from "@/lib/marketing/campaign-revision";
 import { overBudget, limitMessage } from "@/lib/marketing/sms-budget";
 import { NextRequest, NextResponse } from "next/server";
 import { CampaignChannel, CampaignStatus, CampaignType } from "@prisma/client";
@@ -11,6 +14,7 @@ import { prisma } from "@/lib/prisma";
 export async function GET() {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
 
     const campaigns = await prisma.campaign.findMany({
       where: { companyId: user.companyId },
@@ -49,7 +53,9 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const body = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) return badRequestResponse("Invalid campaign");
     const {
       name,
       channel,
@@ -64,7 +70,10 @@ export async function POST(request: NextRequest) {
       steps,
     } = body;
 
-    if (!name || !channel || !bodyText) {
+    if (body.listOnly && (body.type !== "BLAST" || !listId || scheduledAt || audienceFilters || body.revision)) {
+      return badRequestResponse("Select a contact list for this draft");
+    }
+    if (typeof name !== "string" || !name.trim() || !channel || typeof bodyText !== "string" || !bodyText.trim()) {
       return badRequestResponse("name, channel, and bodyText are required");
     }
     if (!Object.values(CampaignChannel).includes(channel)) {
@@ -78,53 +87,66 @@ export async function POST(request: NextRequest) {
         return badRequestResponse(limitMessage);
       }
     }
-    const campaignType = CampaignType.DRIP;
+    const campaignType = body.type === "BLAST" ? CampaignType.BLAST : CampaignType.DRIP;
+    if (listId != null && (typeof listId !== "string" || !await prisma.contactList.findFirst({
+      where: { id: listId, companyId: user.companyId }, select: { id:true },
+    }))) return badRequestResponse("Unknown contact list");
+    if (body.revision) {
+      const owner = await prisma.company.findUniqueOrThrow({ where: {id: user.companyId}, select: {name:true} });
+      const invalid = validateRevision(body.revision, owner.name, channel);
+      if (invalid) return badRequestResponse(invalid);
+    }
 
-    const campaign = await prisma.campaign.create({
-      data: {
-        companyId: user.companyId,
-        name: String(name),
-        type: campaignType,
-        channel,
-        subject: subject ?? null,
-        bodyText: String(bodyText),
-        bodyHtml: bodyHtml ?? null,
-        listId: listId ?? null,
-        audienceFilters: audienceFilters ?? undefined,
-        aiPrompt: aiPrompt ?? null,
-        dripSettings: withSanitizedCampaignSenderName(dripSettings) ?? undefined,
-        scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
-        status: scheduledAt ? CampaignStatus.SCHEDULED : CampaignStatus.DRAFT,
-        steps:
-          campaignType === CampaignType.DRIP && Array.isArray(steps)
-            ? {
-                create: steps.map(
-                  (
-                    step: {
-                      sortOrder: number;
-                      channel: CampaignChannel;
-                      subject?: string;
-                      bodyHtml?: string;
-                      bodyText: string;
-                      delayDays?: number;
-                    },
-                    index: number
-                  ) => ({
-                    sortOrder: step.sortOrder ?? index,
-                    channel: step.channel ?? channel,
-                    subject: step.subject ?? null,
-                    bodyHtml: step.bodyHtml ?? null,
-                    bodyText: String(step.bodyText ?? ""),
-                    delayDays: step.delayDays ?? 0,
-                  })
-                ),
-              }
-            : undefined,
-      },
-      include: { steps: { orderBy: { sortOrder: "asc" } } },
+    const campaign = await prisma.$transaction(async tx => {
+      const row = await tx.campaign.create({
+        data: {
+          companyId: user.companyId,
+          name: String(name),
+          type: campaignType,
+          channel,
+          subject: subject ?? null,
+          bodyText: String(bodyText),
+          bodyHtml: bodyHtml ?? null,
+          listId: listId ?? null,
+          audienceFilters: body.listOnly ? { requiredContactListId: listId } : audienceFilters ?? undefined,
+          aiPrompt: aiPrompt ?? null,
+          dripSettings: withSanitizedCampaignSenderName(dripSettings) ?? undefined,
+          scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
+          status: scheduledAt ? CampaignStatus.SCHEDULED : CampaignStatus.DRAFT,
+          steps:
+            !body.revision && campaignType === CampaignType.DRIP && Array.isArray(steps)
+              ? {
+                  create: steps.map(
+                    (
+                      step: {
+                        sortOrder: number;
+                        channel: CampaignChannel;
+                        subject?: string;
+                        bodyHtml?: string;
+                        bodyText: string;
+                        delayDays?: number;
+                      },
+                      index: number
+                    ) => ({
+                      sortOrder: step.sortOrder ?? index,
+                      channel: step.channel ?? channel,
+                      subject: step.subject ?? null,
+                      bodyHtml: step.bodyHtml ?? null,
+                      bodyText: String(step.bodyText ?? ""),
+                      delayDays: step.delayDays ?? 0,
+                    })
+                  ),
+                }
+              : undefined,
+        },
+        include: { steps: { orderBy: { sortOrder: "asc" } } },
+      });
+      if (!body.revision) return row;
+      const nodes = await saveRevision(tx, row.id, body.revision, channel);
+      return { ...row, nodes, revisionSaved: true };
     });
 
-    if (audienceFilters?.channel && channel) {
+    if (!body.revision && audienceFilters?.channel && channel) {
       const preview = await previewAudience(
         user.companyId,
         channel,
@@ -134,7 +156,8 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json(campaign, { status: 201 });
-  } catch {
-    return unauthorizedResponse();
+  } catch (error) {
+    if (error instanceof Error && error.message === "Unauthorized") return unauthorizedResponse();
+    return NextResponse.json({ error: "Campaign save failed" }, {status:500});
   }
 }

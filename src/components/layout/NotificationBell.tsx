@@ -1,4 +1,5 @@
 "use client";
+import { pollVisible } from "@/lib/poll";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -153,25 +154,11 @@ export function NotificationBell() {
   }, [playNotificationSound]);
 
   useEffect(() => {
-    void loadNotifications(false);
-    const interval = setInterval(() => {
-      void loadNotifications(true);
-    }, 5_000);
-    const refresh = () => void loadNotifications(true);
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    window.addEventListener("focus", refresh);
-    window.addEventListener("pageshow", refresh);
-    window.addEventListener("online", refresh);
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("pageshow", refresh);
-      window.removeEventListener("online", refresh);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
+    let initial = true;
+    return pollVisible(async () => {
+      await loadNotifications(!initial);
+      initial = false;
+    });
   }, [loadNotifications, session?.user?.id]);
 
   const markRead = useCallback(async (ids: string[]) => {

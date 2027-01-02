@@ -45,7 +45,7 @@ export default function VoiceHoursPage() {
       <PageHeader
         breadcrumb={["Settings", "Voice", "Business hours"]}
         title="Business hours"
-        subtitle="Used for after-hours routing on inbound calls"
+        subtitle="Applies to after-hours calls."
       />
 
       <div className="space-y-3 rounded-lg border border-border bg-white p-6">

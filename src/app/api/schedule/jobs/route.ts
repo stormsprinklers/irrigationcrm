@@ -1,3 +1,4 @@
+import { draftWindow } from "@/lib/schedule/draft-window";
 import { holidayLightingFeaturesEnabled } from "@/lib/company/features";
 import { isHolidayLightingCompany } from "@/lib/company/industry";
 import { NextRequest, NextResponse } from "next/server";
@@ -68,8 +69,8 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const {
       title,
-      startAt,
-      endAt,
+      startAt: requestedStart,
+      endAt: requestedEnd,
       division,
       serviceAreaId,
       assignedUserId,
@@ -86,6 +87,8 @@ export async function POST(request: NextRequest) {
     } = body;
 
     const company = await prisma.company.findUnique({where: {id: user.companyId}});
+    const { startAt, endAt } = body.draftTomorrow === true && body.status === "UNSCHEDULED"
+      ? draftWindow(company?.timezone) : { startAt: requestedStart, endAt: requestedEnd };
     const holiday = isHolidayLightingCompany(company);
     const effectiveDivision = division || (holiday ? Division.HOLIDAY_LIGHTS : Division.SERVICE);
     if (!Object.values(Division).includes(effectiveDivision)) return badRequestResponse("Invalid job type");
@@ -161,6 +164,7 @@ export async function POST(request: NextRequest) {
 
     const jobStart = new Date(startAt);
     const jobEnd = new Date(endAt);
+    if (!Number.isFinite(jobStart.getTime()) || !Number.isFinite(jobEnd.getTime()) || jobEnd <= jobStart) return badRequestResponse("Invalid visit times");
     const crewAssigneeIds = crewId
       ? await resolveCrewAssignmentUserIds(user.companyId, String(crewId))
       : null;

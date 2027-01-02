@@ -59,6 +59,18 @@ export function mixWithWhite(hex: string, amount: number) {
     .join("")}`.toUpperCase();
 }
 
+// The dashboard must also work with a custom mid-tone primary.
+export function dashboardForeground(hex: string) {
+  const { r, g, b } = hexToRgb(hex);
+  const linear = (value: number) => {
+    const v = value / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  if (1.05 / (luminance + 0.05) >= 4.5) return "#FFFFFF";
+  return (luminance + 0.05) / 0.067 >= 4.5 ? "#102341" : "#000000";
+}
+
 export function contrastForeground(hex: string) {
   const { r, g, b } = hexToRgb(hex);
   const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;

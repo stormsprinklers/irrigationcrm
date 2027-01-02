@@ -1,5 +1,6 @@
+import { requestError } from "@/lib/request-error";
 import { NextRequest, NextResponse } from "next/server";
-import { forbiddenResponse, requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
+import { forbiddenResponse, requireSessionUser, } from "@/lib/api-auth";
 import { sanitizeBrandPalette, type BrandPalette } from "@/lib/brand-palette";
 import {
   ACTIVE_MAINTENANCE_ENROLLMENT_STATUSES,
@@ -27,8 +28,8 @@ export async function GET() {
       appBaseUrl: getAppBaseUrl(),
       activeMaintenanceEnrollmentCount,
     });
-  } catch {
-    return unauthorizedResponse();
+  } catch (error) {
+    return requestError(error);
   }
 }
 
@@ -40,6 +41,9 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Invalid settings" }, { status: 400 });
+    }
     const allowed = { ...companySettingsSelect };
     delete (allowed as { id?: boolean }).id;
 
@@ -48,8 +52,19 @@ export async function PATCH(request: NextRequest) {
       if (key === "id") continue;
       // From address is managed under Settings → Inbox, not company profile save.
       if (key === "sendgridFrom") continue;
-      if (key in allowed) {
-        data[key] = body[key];
+      if (Object.hasOwn(allowed, key)) {
+        const value = body[key];
+        if ((/^(notify|portalShow|portalAllow)/.test(key) || /Enabled$/.test(key) ||
+            ["showStormAiFab", "onlineBookingVirtualOnly", "mergeVisitChecklists", "portalRachioAllowRun"].includes(key))
+            && typeof value !== "boolean") {
+          return NextResponse.json({ error: "Expected an on/off setting", field: key }, { status: 400 });
+        }
+        if (["arrivalWindowHours", "onlineBookingSlotMinutes", "monthlyRevenueTarget"].includes(key) &&
+            value != null && value !== "" && ((typeof value !== "number" && typeof value !== "string") ||
+            !Number.isFinite(Number(value)) || Number(value) < 0)) {
+          return NextResponse.json({ error: "Enter a valid number", field: key }, { status: 400 });
+        }
+        data[key] = value;
       }
     }
 
@@ -148,11 +163,26 @@ export async function PATCH(request: NextRequest) {
         : 3;
     }
 
-    const company = await prisma.company.update({
-      where: { id: user.companyId },
-      data,
-      select: companySettingsSelect,
+    const company = await prisma.$transaction(async tx => {
+      if (body._expected !== undefined) {
+        if (body._company !== user.companyId || !body._expected || typeof body._expected !== "object") return null;
+        await tx.$queryRaw`SELECT id FROM "Company" WHERE id = ${user.companyId} FOR UPDATE`;
+        const current = await tx.company.findUniqueOrThrow({
+          where: { id: user.companyId }, select: companySettingsSelect,
+        });
+        const snapshot = serializeCompanySettings(current);
+        for (const key of Object.keys(data)) {
+          if (!Object.hasOwn(body._expected, key) ||
+              JSON.stringify(body._expected[key]) !== JSON.stringify(Reflect.get(snapshot, key))) return null;
+        }
+      }
+      return tx.company.update({
+        where: { id: user.companyId }, data, select: companySettingsSelect,
+      });
     });
+    if (!company) return NextResponse.json({
+      error: "These settings changed elsewhere. Copy your edits, then reload before saving.",
+    }, { status: 409 });
 
     const activeMaintenanceEnrollmentCount = await countActiveMaintenanceEnrollments(
       user.companyId
@@ -163,7 +193,7 @@ export async function PATCH(request: NextRequest) {
       appBaseUrl: getAppBaseUrl(),
       activeMaintenanceEnrollmentCount,
     });
-  } catch {
-    return unauthorizedResponse();
+  } catch (error) {
+    return requestError(error);
   }
 }

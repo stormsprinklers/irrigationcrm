@@ -10,7 +10,7 @@ export default function MetaIntegrationsPage() {
       <PageHeader
         breadcrumb={["Settings", "Integrations", "Meta webhooks"]}
         title="Meta webhooks"
-        subtitle="Connect Facebook and Instagram for social DMs, post sync, and webhook events."
+
         actions={
           <Button size="sm" variant="outline" asChild>
             <Link href="/settings/integrations">Back to integrations</Link>

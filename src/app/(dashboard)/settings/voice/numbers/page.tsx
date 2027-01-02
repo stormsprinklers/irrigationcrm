@@ -1,4 +1,5 @@
 "use client";
+import { CompactRowToggle } from "@/components/ui/CompactRowToggle";
 
 import { useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
@@ -688,7 +689,7 @@ export default function VoiceNumbersPage() {
       <PageHeader
         breadcrumb={["Settings", "Voice", "Numbers"]}
         title="Phone numbers"
-        subtitle="Manage tracking numbers, assign call flows, and purchase from Twilio"
+
       />
 
       <div className="mb-4 flex flex-wrap gap-2">
@@ -1334,7 +1335,7 @@ export default function VoiceNumbersPage() {
               </div>
             ) : null}
             <div className="rounded-lg border border-border bg-white">
-              <Table>
+              <Table className="compact-records n">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="min-w-[140px]">Phone number</TableHead>
@@ -1363,7 +1364,7 @@ export default function VoiceNumbersPage() {
                     const a2pRow = a2pStatus?.numbers?.find((row) => row.id === n.id);
                     return (
                     <TableRow key={n.id}>
-                      <TableCell>
+                      <TableCell data-label="Number">
                         <span className="font-medium tabular-nums">
                           {formatPhoneDisplay(n.e164)}
                         </span>
@@ -1372,8 +1373,8 @@ export default function VoiceNumbersPage() {
                             Primary
                           </Badge>
                         ) : null}
-                      </TableCell>
-                      <TableCell>
+                      <span className="compact-status">{n.assignmentLocked ? "Locked" : "Unlocked"}</span><CompactRowToggle label={n.e164} /></TableCell>
+                      <TableCell data-label="Companies / individuals">
                         {onCurrentCompany ? (
                           <div className="space-y-1">
                             <select
@@ -1452,7 +1453,7 @@ export default function VoiceNumbersPage() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell data-label="Title">
                         <div className="space-y-1">
                           <Input
                             placeholder="e.g. PPC Repair"
@@ -1477,7 +1478,7 @@ export default function VoiceNumbersPage() {
                           ) : null}
                         </div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell data-label="Type">
                         <select
                           className="h-9 w-full min-w-[130px] rounded-md border border-input bg-background px-2 text-sm"
                           value={n.isPrimary ? "PRIMARY" : n.numberType}
@@ -1503,7 +1504,7 @@ export default function VoiceNumbersPage() {
                           ))}
                         </select>
                       </TableCell>
-                      <TableCell>
+                      <TableCell data-label="SMS">
                         {n.smsEnabled === true ? (
                           <div className="space-y-0.5">
                             <Badge variant="outline" className="border-green-300 text-green-800">
@@ -1525,7 +1526,7 @@ export default function VoiceNumbersPage() {
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell data-label="Campaign">
                         {(() => {
                           if (!n.twilioSid) {
                             return <span className="text-xs text-muted-foreground">—</span>;
@@ -1545,7 +1546,7 @@ export default function VoiceNumbersPage() {
                           );
                         })()}
                       </TableCell>
-                      <TableCell>
+                      <TableCell data-label="Lock">
                         {canManageA2p ? (
                           <Button
                             type="button"
@@ -1584,7 +1585,7 @@ export default function VoiceNumbersPage() {
                           <span className="text-xs text-muted-foreground">—</span>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell data-label="Call flow">
                         {onCurrentCompany ? (
                   <select
                             className="h-9 w-full min-w-[140px] rounded-md border border-input bg-background px-2 text-sm"
@@ -1606,10 +1607,10 @@ export default function VoiceNumbersPage() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="text-muted-foreground">
+                      <TableCell data-label="Linked" className="text-muted-foreground">
                         {n.twilioSid ? "Twilio" : "Manual"}
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell data-label="Actions" className="text-right">
                         {!n.isPrimary ? (
                           <Button
                             size="sm"

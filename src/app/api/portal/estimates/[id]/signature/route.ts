@@ -1,3 +1,4 @@
+import { operationFailure } from "@/lib/security/operation-failure";
 import {requireCardOnFileOrSetupUrl} from "@/lib/customers/stripe";
 import {getAppBaseUrl} from "@/lib/app-url";
 import {freezeOption} from "@/lib/maintenance-plans/options";
@@ -522,7 +523,7 @@ export async function POST(request: NextRequest, { params }: Params) {
   void onEstimateClosed(estimateId).catch(() => {});
   after(() =>
     notifyCustomerEstimateApproved(estimateId).catch((error) =>
-      console.error("Estimate approval staff notification failed", error)
+      operationFailure("portal.signature")
     )
   );
 

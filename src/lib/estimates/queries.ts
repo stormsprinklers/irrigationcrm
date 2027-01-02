@@ -1,5 +1,6 @@
 import { EstimateStatus, Prisma } from "@prisma/client";
-import { onEstimateClosed } from "@/lib/notifications/estimate-followup";
+import { pageWindow } from "@/lib/list-page";
+import { expireSentEstimate } from "./expiry";
 import { ensureEstimateOptions, serializeOption } from "@/lib/estimates/options";
 import { estimateOptionPhotoUrl } from "@/lib/blob/urls";
 import { customerEstimateUrl } from "@/lib/company/customer-url";
@@ -139,7 +140,7 @@ export function serializeEstimate(
   };
 }
 
-export function serializeEstimateListItem(estimate: EstimatePayload): EstimateListItem {
+export function serializeEstimateListItem(estimate: Pick<EstimatePayload, "id" | "estimateNumber" | "status" | "total" | "createdAt" | "expiresAt" | "customer" | "visit"> & { options: { id: string }[] }): EstimateListItem {
   const optionCount = estimate.options?.length ?? 0;
   return {
     id: estimate.id,
@@ -171,15 +172,10 @@ export function computeEstimateExpiry(expiryDays: number) {
 }
 
 export async function applyEstimateExpiry(estimateId: string, status: EstimateStatus, expiresAt: Date | null) {
-  if (status === EstimateStatus.SENT && expiresAt && expiresAt < new Date()) {
-    await prisma.estimate.update({
-      where: { id: estimateId },
-      data: { status: EstimateStatus.EXPIRED },
-    });
-    void onEstimateClosed(estimateId).catch(() => {});
-    return EstimateStatus.EXPIRED;
-  }
-  return status;
+  if (status !== EstimateStatus.SENT || !expiresAt || expiresAt >= new Date()) return status;
+  if (await expireSentEstimate(estimateId, expiresAt)) return EstimateStatus.EXPIRED;
+  const current = await prisma.estimate.findUnique({ where: { id: estimateId }, select: { status: true } });
+  return current?.status ?? status;
 }
 
 export async function recalculateEstimateTotals(estimateId: string) {
@@ -283,7 +279,7 @@ export async function getEstimateForCompany(companyId: string, estimateId: strin
 
 export async function listEstimates(
   companyId: string,
-  filters?: { customerId?: string; visitId?: string; status?: EstimateStatus; search?: string }
+  filters?: { page?: number; customerId?: string; visitId?: string; status?: EstimateStatus; search?: string }
 ) {
   const where: Prisma.EstimateWhereInput = { companyId };
 
@@ -300,23 +296,27 @@ export async function listEstimates(
     ];
   }
 
+  const now = new Date();
+  const pastDue = { status: EstimateStatus.SENT, expiresAt: { lt: now } };
+  if (filters?.status === EstimateStatus.EXPIRED) {
+    delete where.status;
+    where.AND = [{ OR: [{ status: EstimateStatus.EXPIRED }, pastDue] }];
+  } else if (filters?.status === EstimateStatus.SENT) {
+    where.AND = [{ OR: [{ expiresAt: null }, { expiresAt: { gte: now } }] }];
+  }
   const estimates = await prisma.estimate.findMany({
     where,
-    include: estimateInclude,
-    orderBy: { createdAt: "desc" },
-    take: 500,
+    select: {
+      id: true, estimateNumber: true, status: true, total: true, createdAt: true, expiresAt: true,
+      customer: estimateInclude.customer, visit: estimateInclude.visit,
+      options: { select: { id: true } },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...pageWindow(filters?.page, 500),
   });
-
-  for (const estimate of estimates) {
-    await applyEstimateExpiry(estimate.id, estimate.status, estimate.expiresAt);
-  }
-
-  const refreshed = await prisma.estimate.findMany({
-    where,
-    include: estimateInclude,
-    orderBy: { createdAt: "desc" },
-    take: 500,
-  });
-
-  return refreshed.map(serializeEstimateListItem);
+  const rows = estimates.map(row => serializeEstimateListItem(
+    row.status === EstimateStatus.SENT && row.expiresAt && row.expiresAt < now
+      ? { ...row, status: EstimateStatus.EXPIRED } : row
+  ));
+  return { rows, total: filters?.page ? await prisma.estimate.count({ where }) : rows.length };
 }

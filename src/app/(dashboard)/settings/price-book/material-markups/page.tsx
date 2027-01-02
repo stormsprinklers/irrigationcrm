@@ -75,7 +75,7 @@ export default function MaterialMarkupsSettingsPage() {
       <PageHeader
         breadcrumb={["Settings", "Price Book", "Material Markups"]}
         title="Material Markups"
-        subtitle="Tiered markup on cost (e.g. 150% markup on $10 cost → $25 sell price)"
+        subtitle="A 150% markup turns $10 into $25."
       />
 
       <div className="mb-4 space-y-3 rounded-lg border border-border bg-white p-6">

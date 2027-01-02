@@ -1,3 +1,4 @@
+import { operationFailure } from "@/lib/security/operation-failure";
 import type { InvoiceStatus } from "@prisma/client";
 import { notifyInvoiceViaTemplates } from "@/lib/notifications/invoice-notify";
 import { prisma } from "@/lib/prisma";
@@ -149,7 +150,7 @@ export async function recordInvoicePayment(
     value: total,
     sourceEntityType: "INVOICE",
     sourceEntityId: invoice.id,
-  }).catch((error) => console.error("Invoice payment pipeline update failed", error));
+  }).catch(() => operationFailure("payment.pipeline"));
 
   if (params.method === "CASH" || params.method === "CHECK") {
     const { notifyCashCheckPayment } = await import("@/lib/notifications/payment-events");
@@ -162,8 +163,8 @@ export async function recordInvoicePayment(
       customerName: invoice.customer.name,
       invoiceNumber: invoice.invoiceNumber,
       recordedByUserId: params.recordedByUserId ?? null,
-    }).catch((err) => {
-      console.error("Cash/check admin notify failed:", err);
+    }).catch(() => {
+      operationFailure("payment.cashNotice");
     });
   } else {
     // Stripe / card / other online payments
@@ -187,8 +188,8 @@ export async function recordInvoicePayment(
       invoiceNumber: invoice.invoiceNumber,
       methodLabel: params.method === "STRIPE" || !params.method ? "Stripe" : params.method,
       stripePaymentIntentId: params.stripePaymentIntentId ?? null,
-    }).catch((err) => {
-      console.error("Admin payment-received notify failed:", err);
+    }).catch(() => {
+      operationFailure("payment.paidNotice");
     });
   }
 
@@ -197,8 +198,8 @@ export async function recordInvoicePayment(
 
   if (invoice.estimateId && nextStatus === "PAID") {
     const { finalizeEstimateBooking } = await import("@/lib/estimates/booking");
-    await finalizeEstimateBooking(invoice.estimateId).catch((err) => {
-      console.error("Estimate booking finalize failed:", err);
+    await finalizeEstimateBooking(invoice.estimateId).catch(() => {
+      operationFailure("payment.booking");
     });
   }
 
@@ -217,8 +218,8 @@ export async function recordInvoicePayment(
       visitId: invoice.visitId,
       companyId: invoice.companyId,
       paidAt: paymentRecordedAt,
-    }).catch((err) => {
-      console.error("Paid invoice review request scheduling failed:", err);
+    }).catch(() => {
+      operationFailure("payment.review");
     });
   }
 
@@ -243,8 +244,8 @@ export async function recordInvoicePayment(
       customerId: invoice.customerId,
       invoiceNumber: invoice.invoiceNumber,
       visitId: invoice.visitId,
-    }).catch((err) => {
-      console.error("Referral invoice paid hook failed:", err);
+    }).catch(() => {
+      operationFailure("payment.referral");
     });
   }
 

@@ -7,7 +7,7 @@ export default function ServiceAreasSettingsPage() {
     <ContentArea className="max-w-6xl">
       <PageHeader
         title="Service Areas"
-        subtitle="Manage regional service areas and zip code assignments for scheduling and routing."
+
       />
       <ServiceAreaManager />
     </ContentArea>

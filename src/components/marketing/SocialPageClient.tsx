@@ -164,7 +164,7 @@ export function SocialPageClient() {
       <PageHeader
         breadcrumb={["Marketing", "Social Media"]}
         title="Social media"
-        subtitle="Facebook and Instagram posts, stories, engagement, and content approval workflow."
+
         actions={
           <div className="flex items-center gap-2">
             <Button

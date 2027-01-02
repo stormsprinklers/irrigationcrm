@@ -8,7 +8,7 @@ export default function GoogleOAuthVerificationDemoPage() {
       <PageHeader
         breadcrumb={["Marketing", "Google OAuth verification preview"]}
         title="Google OAuth verification preview"
-        subtitle="Sample dashboards for your Google OAuth app verification video. Uses demo data only."
+        subtitle="Demo data only."
       />
       <GoogleOAuthVerificationDemo />
     </ContentArea>

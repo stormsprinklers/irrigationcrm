@@ -47,7 +47,7 @@ export default function CampaignsPage() {
         title="Campaigns"
         actions={
           <Button size="sm" asChild>
-            <Link href="/campaigns/new">
+            <Link href="/marketing/campaigns/new">
               <Plus className="mr-1 h-4 w-4" />
               New campaign
             </Link>

@@ -1,3 +1,5 @@
+import { canManageCampaigns } from "@/lib/marketing/access";
+import { forbiddenResponse } from "@/lib/api-auth";
 import { overBudget, limitMessage } from "@/lib/marketing/sms-budget";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
@@ -12,6 +14,7 @@ export async function PUT(
 ) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const { id } = await params;
     const campaign = await prisma.campaign.findFirst({
       where: { id, companyId: user.companyId },

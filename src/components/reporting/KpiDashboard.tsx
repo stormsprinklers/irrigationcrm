@@ -215,7 +215,7 @@ export function KpiDashboard({
   return (
     <ContentArea className="max-w-[1400px]">
       <PageHeader
-        title={isHome ? "Dashboard" : "KPI Dashboard"}
+        title={isHome ? "Home" : "Performance"}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {isHome && canAccessInvoices(session?.user?.role ?? "") && <Button asChild variant="outline">
@@ -240,7 +240,7 @@ export function KpiDashboard({
         }
       />
 
-      {isHome && key && <div className="mb-6">
+      {isHome && key && <div className="mb-4">
         <details className="mb-3 text-sm"><summary className="cursor-pointer font-medium">Customize dashboard</summary>
           <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={weekly} onChange={e => {
             setWeekly(e.target.checked);
@@ -253,13 +253,11 @@ export function KpiDashboard({
       </div>}
       {isHome ? (
         <>
-          <div className="mb-8">
-            <StripePayoutsCard />
-          </div>
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <OfficeTodoList className="mb-0" />
             <ImportantUpdatesPanel className="mb-0" />
           </div>
+          <div className="my-4"><StripePayoutsCard /></div>
         </>
       ) : null}
 

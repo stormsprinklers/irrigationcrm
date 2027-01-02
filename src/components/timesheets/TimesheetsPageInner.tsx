@@ -156,7 +156,7 @@ export function TimesheetsPageInner() {
       <PageHeader
         breadcrumb={["Timesheets"]}
         title="Timesheets"
-        subtitle="Review employee clock-in and clock-out records"
+
         actions={canEdit ? (
           <Button type="button" onClick={() => setEntryDialog({ entry: null })}>
             <Plus className="h-4 w-4" />

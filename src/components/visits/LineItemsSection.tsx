@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import type { PriceBookItemDTO } from "@/lib/price-book/types";
-import { sumDiscounts } from "@/lib/visits/totals";
+import { computeTotals, sumDiscounts, sumLineItems } from "@/lib/visits/totals";
 import { isIncludedVisitLineItem } from "@/lib/visits/included-line-items";
 
 type LineItem = {
@@ -220,9 +220,9 @@ export function LineItemsSection({ visitId, lineItems, discounts, onUpdated }: P
     await onUpdated();
   }
 
-  const subtotal = lineItems.reduce((sum, item) => sum + Number(item.total), 0);
+  const subtotal = sumLineItems(lineItems);
   const discountTotal = sumDiscounts(subtotal, discounts);
-  const total = Math.max(0, subtotal - discountTotal);
+  const { total } = computeTotals(subtotal, discountTotal);
   const includedLineItems = lineItems.filter(isIncludedVisitLineItem);
   const primaryLineItems = lineItems.filter((item) => !isIncludedVisitLineItem(item));
 

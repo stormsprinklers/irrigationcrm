@@ -1,3 +1,4 @@
+import { operationFailure } from "@/lib/security/operation-failure";
 import { NextRequest, NextResponse } from "next/server";
 import { finalizeEstimateApprovalWithCard } from "@/lib/estimates/booking";
 import {
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     }
     return NextResponse.json({ ready: false, setupUrl: setup.setupUrl });
   } catch (error) {
-    console.error("Estimate pay-later setup failed", error);
+    operationFailure("portal.payLater");
     return NextResponse.json(
       { error: "Could not start card setup. Please try again." },
       { status: 500 }

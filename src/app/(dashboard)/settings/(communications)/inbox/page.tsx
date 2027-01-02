@@ -127,7 +127,7 @@ export default function SettingsInboxPage() {
       <PageHeader
         breadcrumb={["Settings", "Inbox"]}
         title="Inbox"
-        subtitle="SMS and email integration"
+
       />
 
       <p className="mb-6 text-sm text-muted-foreground">

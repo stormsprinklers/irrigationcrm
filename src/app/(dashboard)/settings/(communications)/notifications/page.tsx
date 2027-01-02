@@ -148,7 +148,7 @@ function NotificationSection({
 }
 
 export default function SettingsNotificationsPage() {
-  const { company, setCompany, loading, saving, save } = useCompanySettings();
+  const { company, setCompany, loading, saving, save, failed, reloadSettings } = useCompanySettings();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -231,6 +231,11 @@ export default function SettingsNotificationsPage() {
     }
   }
 
+  if (failed) return (
+    <div role="alert" className="p-6 text-sm">
+      Could not load settings. <button className="underline" onClick={reloadSettings}>Retry</button>
+    </div>
+  );
   if (loading || !company) {
     return (
       <ContentArea className="max-w-4xl">

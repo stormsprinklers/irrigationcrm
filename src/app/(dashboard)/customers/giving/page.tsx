@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRecordList } from "@/components/ui/useRecordList";
+
 import Link from "next/link";
 import { format } from "date-fns";
 import { HeartHandshake } from "lucide-react";
@@ -16,7 +17,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { toast } from "sonner";
 import { formatPhoneDisplay } from "@/lib/inbox/phone";
 
 const STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "WON", "LOST", "SPAM"];
@@ -39,42 +39,15 @@ function programLabel(source: string | null) {
 }
 
 export default function GivingLeadsPage() {
-  const [leads, setLeads] = useState<GivingLead[]>([]);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      setLoading(true);
-      const params = new URLSearchParams({ category: "giving" });
-      if (search) params.set("search", search);
-      if (statusFilter) params.set("status", statusFilter);
-      fetch(`/api/leads?${params}`, { signal: controller.signal })
-        .then((response) => response.json())
-        .then((data) => setLeads(data.leads ?? []))
-        .catch((error) => {
-          if (error instanceof Error && error.name !== "AbortError") {
-            toast.error("Failed to load giving submissions");
-          }
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
-        });
-    }, 250);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [search, statusFilter]);
+  const { rows: leads, search, setSearch, loading, failed, controls, statusFilter, setStatusFilter } =
+    useRecordList<GivingLead>("leads", true, "giving");
 
   return (
     <ContentArea>
       <PageHeader
         breadcrumb={["Customers", "Giving"]}
         title="Giving"
-        subtitle="To schedule an appointment, search for the linked contact by name, phone, or email in the scheduler. Giving submissions stay out of the sales pipeline and automated follow-ups."
+        subtitle="Excluded from sales follow-ups."
       />
 
       <div className="mb-4 flex flex-wrap gap-3">
@@ -97,7 +70,8 @@ export default function GivingLeadsPage() {
         </select>
       </div>
 
-      {loading ? (
+      {controls}
+      {failed ? null : loading ? (
         <p className="text-sm text-muted-foreground">Loading...</p>
       ) : leads.length === 0 ? (
         <div className="rounded-lg border border-dashed p-10 text-center text-muted-foreground">
@@ -122,9 +96,10 @@ export default function GivingLeadsPage() {
                 <TableRow key={lead.id}>
                   <TableCell className="font-medium">
                     {lead.convertedCustomer ? (
-                      <Link href={`/customers/${lead.convertedCustomer.id}`} className="text-primary hover:underline">
+                      <><Link href={`/customers/${lead.convertedCustomer.id}`} className="text-primary hover:underline">
                         {lead.name}
                       </Link>
+                      <Link href={`/customers/${lead.convertedCustomer.id}?schedule=1`} className="ml-3 underline">Schedule</Link></>
                     ) : lead.name}
                   </TableCell>
                   <TableCell>

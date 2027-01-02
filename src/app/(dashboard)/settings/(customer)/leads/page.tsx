@@ -23,7 +23,7 @@ type PhoneNumberRow = {
 };
 
 export default function SettingsLeadSourcesPage() {
-  const { company, setCompany, loading, saving, save } = useCompanySettings();
+  const { company, setCompany, loading, saving, save, failed, reloadSettings } = useCompanySettings();
   const [newSource, setNewSource] = useState("");
   const [numbers, setNumbers] = useState<PhoneNumberRow[]>([]);
   const [numbersLoading, setNumbersLoading] = useState(true);
@@ -171,6 +171,11 @@ export default function SettingsLeadSourcesPage() {
     await setNumberSource(number.id, nextSource);
   }
 
+  if (failed) return (
+    <div role="alert" className="p-6 text-sm">
+      Could not load settings. <button className="underline" onClick={reloadSettings}>Retry</button>
+    </div>
+  );
   if (loading || !company) {
     return (
       <ContentArea className="max-w-3xl">
@@ -189,7 +194,7 @@ export default function SettingsLeadSourcesPage() {
       <PageHeader
         breadcrumb={["Settings", "Customer", "Lead Sources"]}
         title="Lead Sources"
-        subtitle="Manage sources for attribution and assign tracking phone numbers"
+
         actions={
           <Button size="sm" onClick={() => save(company)} disabled={saving}>
             {saving ? "Saving..." : "Save"}

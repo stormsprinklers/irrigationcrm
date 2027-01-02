@@ -1,5 +1,7 @@
 "use client";
 
+import { useDialogFocus } from "@/components/ui/useDialogFocus";
+
 import { useEffect, useMemo, useState } from "react";
 import { Banknote, CreditCard, FileText, Loader2, Mail, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
@@ -49,6 +51,7 @@ export function EstimateInvoiceDialog({
   onSent,
 }: Props) {
   const [availability, setAvailability] = useState<InvoiceAvailability | null>(null);
+  const panel = useDialogFocus(open);
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState<WorkingAction>(null);
   const [amountType, setAmountType] = useState<AmountType>("PERCENT");
@@ -219,6 +222,14 @@ export function EstimateInvoiceDialog({
         disabled={Boolean(working)}
       />
       <div
+        ref={panel}
+        tabIndex={-1}
+        onKeyDown={event => {
+          if (event.key === "Escape" && !event.defaultPrevented && !working) {
+            event.stopPropagation();
+            onClose();
+          }
+        }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="estimate-invoice-title"

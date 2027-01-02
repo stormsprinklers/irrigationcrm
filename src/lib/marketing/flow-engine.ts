@@ -122,7 +122,20 @@ export async function saveCampaignFlowNodes(
   campaignId: string,
   nodes: CampaignFlowNodeInput[]
 ) {
-  await prisma.campaignFlowNode.deleteMany({ where: { campaignId } });
+  return prisma.$transaction(tx => replaceFlowNodes(tx, campaignId, nodes));
+}
+
+export async function replaceFlowNodes(
+  tx: Prisma.TransactionClient,
+  campaignId: string,
+  nodes: CampaignFlowNodeInput[]
+) {
+  const active = await tx.campaignEnrollment.findFirst({
+    where: { campaignId, status: "ACTIVE", currentNodeId: { not: null, notIn: nodes.flatMap(n => n.id ? [n.id] : []) } },
+    select: { id: true },
+  });
+  if (active) throw new Error("Cannot remove a step while a contact is waiting on it");
+  await tx.campaignFlowNode.deleteMany({ where: { campaignId } });
   if (nodes.length === 0) return [];
 
   const created = [];
@@ -132,7 +145,7 @@ export async function saveCampaignFlowNodes(
       node.id && !node.id.startsWith("tmp-") && !node.id.startsWith("legacy-")
         ? node.id
         : undefined;
-    const row = await prisma.campaignFlowNode.create({
+    const row = await tx.campaignFlowNode.create({
       data: {
         ...(useId ? { id: useId } : {}),
         campaignId,
@@ -150,7 +163,7 @@ export async function saveCampaignFlowNodes(
     const config = remapFlowNextIds(asConfig(row.config), idMap);
     const needsUpdate = JSON.stringify(config) !== JSON.stringify(row.config);
     if (needsUpdate) {
-      const updated = await prisma.campaignFlowNode.update({
+      const updated = await tx.campaignFlowNode.update({
         where: { id: row.id },
         data: { config: config as Prisma.InputJsonValue },
       });

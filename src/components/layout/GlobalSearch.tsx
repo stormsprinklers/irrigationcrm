@@ -1,4 +1,5 @@
 "use client";
+import { useDialogFocus } from "@/components/ui/useDialogFocus";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
@@ -123,6 +124,7 @@ function GlobalSearchDialog({
   const [results, setResults] = useState<GlobalSearchResult | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const flat = flattenResults(results);
+  const panel = useDialogFocus(open);
   const hasQuery = query.trim().length >= 2;
   const empty =
     hasQuery &&
@@ -229,7 +231,7 @@ function GlobalSearchDialog({
         onClick={onClose}
       />
       <div
-        role="dialog"
+        ref={panel} role="dialog"
         aria-modal="true"
         aria-label="Search CRM"
         className="relative z-10 flex w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"

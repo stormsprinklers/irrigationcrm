@@ -8,7 +8,7 @@ export default async function EditChecklistPage({ params }: Props) {
   const { id } = await params;
   return (
     <ContentArea className="max-w-4xl">
-      <PageHeader title="Edit checklist" subtitle="Update items and application rules." />
+      <PageHeader title="Edit checklist"  />
       <ChecklistTemplateEditor templateId={id} />
     </ContentArea>
   );

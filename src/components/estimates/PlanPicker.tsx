@@ -12,9 +12,22 @@ export function PlanPicker({id,open,close}:{id:string;open:boolean;close:()=>voi
   const [zones,setZones]=useState(8);
   const [busy,setBusy]=useState(false);
   const url="/api/estimates/"+id+"/plan";
+  const [loadedId, setLoadedId] = useState("");
+  const [attempt,retry]=useState(0);
+  const [state,setState]=useState<"loading"|"ready"|"failed">("loading");
   useEffect(()=>{
-    fetch(url).then(r=>r.json()).then(data=>{setPlans(data.plans??[]);setOffer(data.offer)}).catch(()=>setPlans([]));
-  },[url,open,busy]);
+    if (busy) return;
+    const controller = new AbortController();
+    setState("loading");
+    fetch(url,{signal:controller.signal}).then(async r=>{
+      if(!r.ok) throw Error();
+      const data=await r.json();
+      if(!Array.isArray(data.plans)) throw Error();
+      if(controller.signal.aborted) return;
+      setLoadedId(id); setPlans(data.plans); setOffer(data.offer); setState("ready");
+    }).catch(()=>{if(!controller.signal.aborted)setState("failed")});
+    return ()=>controller.abort();
+  },[url,open,busy,attempt]);
   async function save(body:unknown){
     setBusy(true);
     try{
@@ -24,7 +37,14 @@ export function PlanPicker({id,open,close}:{id:string;open:boolean;close:()=>voi
     }catch(e){toast.error(e instanceof Error?e.message:"Unable to save plan")}
     finally{setBusy(false)}
   }
-  if(!plans.length&&!offer)return null;
+  if (state === "failed") return (
+    <div role="alert" className="space-y-1 text-sm">
+      {loadedId === id && offer && <p>Last saved offer: {offer.name}</p>}
+      <p>Could not load plans. <button type="button" className="underline" onClick={() => retry(n => n + 1)}>Retry</button></p>
+    </div>
+  );
+  if(state==="loading" || loadedId !== id)return <p role="status">Loading plans...</p>;
+  if(!plans.length&&!offer)return open?<p>No plans available. <button type="button" onClick={close}>Close</button></p>:null;
   return <>
     {offer&&<div className="rounded-lg border bg-sky-50 p-3 text-sm">
       <CalendarSync className="inline size-5"/> {offer.name} · {offer.zones} zones · {formatCurrency(offer.amount)} {offer.frequency.toLowerCase().replaceAll("_"," ")}

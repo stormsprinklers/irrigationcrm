@@ -1,4 +1,6 @@
 "use client";
+import { useCompanyBrand } from "@/components/layout/CompanyBrandProvider";
+import { zonedDateInputValue } from "@/lib/datetime/zoned";
 import {annualPrice,computePeriodAmount} from "@/lib/maintenance-plans/billing";
 
 import { useCallback, useEffect, useState } from "react";
@@ -21,13 +23,14 @@ type Props = {
 };
 
 export function EnrollPlanModal({ customerId, properties, open, onClose, onEnrolled }: Props) {
+  const { brand } = useCompanyBrand();
   const [mounted, setMounted] = useState(false);
   const [templates, setTemplates] = useState<MaintenancePlanTemplateDTO[]>([]);
   const [propertyId, setPropertyId] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [zoneCount,setZones]=useState(8);
   const [billingFrequency, setBillingFrequency] = useState<BillingFrequency>("ANNUAL");
-  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(zonedDateInputValue(new Date(), brand.timezone));
   const [autoRenew, setAutoRenew] = useState(true);
   const [selectedAddonIds, setSelectedAddonIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -52,11 +55,11 @@ export function EnrollPlanModal({ customerId, properties, open, onClose, onEnrol
 
     setTemplateId("");
     setSelectedAddonIds([]);
-    setStartDate(new Date().toISOString().slice(0, 10));
+    setStartDate(zonedDateInputValue(new Date(), brand.timezone));
     setPropertyId(properties.find((p) => p.isPrimary)?.id ?? properties[0]?.id ?? "");
 
     loadTemplates().catch(() => toast.error("Failed to load plan templates"));
-  }, [open, properties, loadTemplates]);
+  }, [open, properties, loadTemplates, brand.timezone]);
 
   useEffect(() => {
     if (selectedTemplate) {

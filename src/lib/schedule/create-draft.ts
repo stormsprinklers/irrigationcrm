@@ -47,18 +47,12 @@ export async function createDraftVisit(fields?: {
   callSessionId?: string | null;
   title?: string | null;
 }) {
-  const date = new Date();
-  date.setDate(date.getDate() + 1);
-  const dateStr = date.toISOString().slice(0, 10);
-  const startAt = new Date(`${dateStr}T09:00`);
-  const endAt = new Date(`${dateStr}T11:00`);
   const res = await fetch("/api/schedule/jobs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       title: fields?.title?.trim() || "New visit",
-      startAt: startAt.toISOString(),
-      endAt: endAt.toISOString(),
+      draftTomorrow: true,
       division: undefined,
       status: "UNSCHEDULED",
       customerId: fields?.customerId || undefined,

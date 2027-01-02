@@ -113,7 +113,7 @@ export default function PortalOffersSettingsPage() {
       <PageHeader
         breadcrumb={["Settings", "Customer Portal", "Offers"]}
         title="Portal offers"
-        subtitle="Photo cards with title, description, button, and link for the customer portal"
+
       />
 
       <form onSubmit={createOffer} className="mb-8 space-y-3 rounded-lg border border-border bg-white p-6">

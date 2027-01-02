@@ -9,8 +9,13 @@ import { useCompanySettings } from "@/components/settings/useCompanySettings";
 import { toast } from "sonner";
 
 export default function SettingsCustomerPortalPage() {
-  const { company, setCompany, loading, saving, save } = useCompanySettings();
+  const { company, setCompany, loading, saving, save, failed, reloadSettings } = useCompanySettings();
 
+  if (failed) return (
+    <div role="alert" className="p-6 text-sm">
+      Could not load settings. <button className="underline" onClick={reloadSettings}>Retry</button>
+    </div>
+  );
   if (loading || !company) {
     return (
       <ContentArea className="max-w-2xl">

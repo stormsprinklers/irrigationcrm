@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useRef, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { format } from "date-fns";
 import { Plus } from "lucide-react";
@@ -52,20 +52,33 @@ export default function MarketingCampaignsPage() {
   const [loading, setLoading] = useState(true);
   const [includeArchived, setIncludeArchived] = useState(false);
 
+  const current = useRef<AbortController | null>(null);
+  const [failed, setFailed] = useState(false);
   const load = useCallback(() => {
+    current.current?.abort();
+    const controller = new AbortController();
+    current.current = controller;
+    const { signal } = controller;
     setLoading(true);
+    setFailed(false);
     const qs = includeArchived ? "?includeArchived=1" : "";
-    fetch(`/api/marketing/insights${qs}`)
-      .then((r) => r.json())
-      .then(setData)
-      .catch(() => toast.error("Failed to load campaigns"))
-      .finally(() => setLoading(false));
+    fetch(`/api/marketing/insights${qs}`, { signal })
+      .then(async r => {
+        if (!r.ok) throw new Error();
+        const response = await r.json();
+        if (!Array.isArray(response.campaigns)) throw new Error();
+        if (!signal.aborted) setData(response);
+      })
+      .catch(() => { if (!signal.aborted) setFailed(true); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
   }, [includeArchived]);
 
   useEffect(() => {
     load();
+    return () => current.current?.abort();
   }, [load]);
 
+  if (failed) return <ContentArea><p role="alert">Could not load campaigns. <button className="underline" onClick={load}>Retry</button></p></ContentArea>;
   const summary = data?.summary;
   const campaigns = data?.campaigns ?? [];
 
@@ -74,7 +87,7 @@ export default function MarketingCampaignsPage() {
       <PageHeader
         breadcrumb={["Marketing", "Campaigns"]}
         title="Campaigns"
-        subtitle="Build campaigns with waits, email, SMS, and If/Else branches."
+
         actions={
           <Button size="sm" asChild>
             <Link href="/marketing/campaigns/new">

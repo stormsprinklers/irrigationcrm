@@ -1,4 +1,5 @@
 "use client";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -22,6 +23,14 @@ function formatCurrency(value: number) {
 }
 
 export function PriceBookCategoryView({ categoryId }: Props) {
+  const [decision, setDecision] = useState<{ warning: string; answer: (yes: boolean) => void } | null>(null);
+  function ask(warning: string) {
+    return new Promise<boolean>(answer => setDecision({ warning, answer }));
+  }
+  function decide(yes: boolean) {
+    decision?.answer(yes);
+    setDecision(null);
+  }
   const router = useRouter();
   const { data: session } = useSession();
   const canManage = canManagePriceBook(session?.user?.role);
@@ -100,7 +109,7 @@ export function PriceBookCategoryView({ categoryId }: Props) {
       itemCount || childCount
         ? `Delete “${category.name}”? This permanently removes ${itemCount} item(s) and ${childCount} subcategory(ies).`
         : `Delete “${category.name}”?`;
-    if (!confirm(warning)) return;
+    if (!await ask(warning)) return;
     const res = await fetch(`/api/price-book/categories/${category.id}`, { method: "DELETE" });
     if (!res.ok) {
       toast.error("Failed to delete category");
@@ -134,7 +143,7 @@ export function PriceBookCategoryView({ categoryId }: Props) {
       itemCount || childCount
         ? `Delete “${child.name}”? This permanently removes ${itemCount} item(s) and ${childCount} subcategory(ies).`
         : `Delete “${child.name}”?`;
-    if (!confirm(warning)) return;
+    if (!await ask(warning)) return;
     const res = await fetch(`/api/price-book/categories/${child.id}`, { method: "DELETE" });
     if (!res.ok) {
       toast.error("Failed to delete subcategory");
@@ -158,7 +167,7 @@ export function PriceBookCategoryView({ categoryId }: Props) {
     const warning = item.active
       ? `Remove “${item.name}”? It will be deactivated and hidden from new estimates.`
       : `Permanently delete “${item.name}”? Existing estimates and visits will keep their copied pricing details. This cannot be undone.`;
-    if (!confirm(warning)) {
+    if (!await ask(warning)) {
       return;
     }
     const res = await fetch(`/api/price-book/items/${item.id}`, { method: "DELETE" });
@@ -188,7 +197,7 @@ export function PriceBookCategoryView({ categoryId }: Props) {
     if (ids.length === 0) return;
     const noun = ids.length === 1 ? "item" : "items";
     if (
-      !confirm(
+      !await ask(
         `Permanently delete ${ids.length} selected ${noun}? Existing estimates and visits will keep their copied pricing details. This cannot be undone.`
       )
     ) {
@@ -223,6 +232,8 @@ export function PriceBookCategoryView({ categoryId }: Props) {
 
   return (
     <div className="space-y-6">
+      <ConfirmDialog open={Boolean(decision)} title="Confirm removal" description={decision?.warning ?? ""}
+        confirmVariant="destructive" confirmLabel="Remove" onConfirm={() => decide(true)} onCancel={() => decide(false)} />
       <div>
         <Button variant="ghost" size="sm" className="-ml-2 mb-2" asChild>
           <Link href={category.parent ? `/price-book/categories/${category.parent.id}` : backHref}>

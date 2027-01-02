@@ -66,7 +66,7 @@ export default function PriceBookSettingsPage() {
       <PageHeader
         breadcrumb={["Settings", "Price Book"]}
         title="Flat Rate Pricing"
-        subtitle="Build service prices from labor rates and material costs. Customers always see a single flat rate — never a parts and labor breakdown."
+        subtitle="Customers see one flat price."
       />
 
       <section className="rounded-lg border border-border bg-white p-6">

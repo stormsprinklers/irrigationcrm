@@ -1,3 +1,4 @@
+import { operationFailure } from "@/lib/security/operation-failure";
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -67,7 +68,7 @@ export async function GET(request: NextRequest, { params }: Params) {
     });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") return unauthorizedResponse();
-    console.error("Invoice receipt preview failed", error);
+    operationFailure("receipt.preview");
     return NextResponse.json({ error: "Could not load the receipt preview" }, { status: 500 });
   }
 }
@@ -141,7 +142,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     return NextResponse.json({ recipient });
   } catch (error) {
     if (error instanceof Error && error.message === "Unauthorized") return unauthorizedResponse();
-    console.error("Invoice receipt email failed", error);
+    operationFailure("receipt.email");
     return NextResponse.json({ error: "Could not email the receipt" }, { status: 500 });
   }
 }

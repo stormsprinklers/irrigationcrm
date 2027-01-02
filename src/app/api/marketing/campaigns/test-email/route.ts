@@ -1,3 +1,5 @@
+import { canManageCampaigns } from "@/lib/marketing/access";
+import { forbiddenResponse } from "@/lib/api-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSessionUser, unauthorizedResponse } from "@/lib/api-auth";
 import { getCustomerBaseUrl } from "@/lib/company/customer-url";
@@ -16,6 +18,7 @@ function looksLikeEmail(value: string) {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireSessionUser();
+    if (!canManageCampaigns(user.role)) return forbiddenResponse();
     const body = await request.json().catch(() => ({}));
     const to = typeof body.to === "string" ? body.to.trim() : "";
     const subject = typeof body.subject === "string" ? body.subject : "";

@@ -1,4 +1,5 @@
 "use client";
+import { useCreateRecord } from "@/components/ui/useCreateRecord";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -9,6 +10,7 @@ import { CustomerSearchPicker } from "@/components/customers/CustomerSearchPicke
 import { Button } from "@/components/ui/button";
 
 export function NewEstimatePage() {
+  const { createRecord } = useCreateRecord("estimates");
   const router = useRouter();
   const [customerId, setCustomerId] = useState("");
   const [customerName, setCustomerName] = useState("");
@@ -21,17 +23,12 @@ export function NewEstimatePage() {
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/estimates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ customerId }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        toast.error(data.error ?? "Failed to create estimate");
-        return;
-      }
-      router.push(`/estimates/${data.id}`);
+      const estimateId = await createRecord(JSON.stringify({ customerId }));
+    if (!estimateId) {
+      toast.error("Could not confirm the estimate. Retry with the same details.");
+      return;
+    }
+    router.push("/estimates/" + estimateId);
     } finally {
       setSaving(false);
     }

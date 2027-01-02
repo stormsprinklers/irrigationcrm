@@ -357,7 +357,7 @@ function PostsTab({
                 <div className="flex flex-wrap gap-2">
                   {post.mediaUrls.map((url) => (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img key={url} src={url} alt="" className="h-20 w-20 rounded object-cover" />
+                    <img loading="lazy" decoding="async" width={80} height={80} key={url} src={url} alt="" className="h-20 w-20 rounded object-cover" />
                   ))}
                 </div>
               ) : null}

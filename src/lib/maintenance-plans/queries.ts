@@ -1,3 +1,4 @@
+import { pageWindow } from "@/lib/list-page";
 import type { EnrollmentStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_MAINTENANCE_ENROLLMENT_STATUSES } from "@/lib/company/features";
@@ -193,8 +194,13 @@ export async function listTemplates(companyId: string) {
     orderBy: { name: "asc" },
     include: templateInclude,
   });
-  const enrolled=await prisma.maintenancePlanEnrollment.findMany({where:{companyId},select:{templateId:true,template:{select:{sourceOptionId:true}}}});
-  return rows.map(row=>({...serializeTemplate(row),enrollmentCount:enrolled.filter(e=>(e.template.sourceOptionId??e.templateId)===row.id).length}));
+  const counts = await prisma.$queryRaw<{ id: string; count: bigint }[]>`
+    SELECT COALESCE(t."sourceOptionId", t.id) AS id, COUNT(*) AS count
+    FROM "PropertyMaintenancePlan" e JOIN "MaintenancePlan" t ON e."templateId" = t.id
+    WHERE e."companyId" = ${companyId} AND t."companyId" = ${companyId}
+    GROUP BY COALESCE(t."sourceOptionId", t.id)`;
+  const enrollmentCounts = new Map(counts.map(row => [row.id, Number(row.count)]));
+  return rows.map(row => ({ ...serializeTemplate(row), enrollmentCount: enrollmentCounts.get(row.id) ?? 0 }));
 }
 
 export async function getTemplate(companyId: string, id: string) {
@@ -215,19 +221,21 @@ export async function getEnrollment(companyId: string, id: string) {
 
 export async function listEnrollments(
   companyId: string,
-  filters?: { customerId?: string; propertyId?: string; status?: string }
+  filters?: { page?: number; customerId?: string; propertyId?: string; status?: string }
 ) {
   const where: Prisma.MaintenancePlanEnrollmentWhereInput = { companyId };
   if (filters?.customerId) where.customerId = filters.customerId;
   if (filters?.propertyId) where.propertyId = filters.propertyId;
   if (filters?.status) where.status = filters.status as EnrollmentStatus;
 
-  const rows = await prisma.maintenancePlanEnrollment.findMany({
+  const items = await prisma.maintenancePlanEnrollment.findMany({
     where,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...pageWindow(filters?.page, undefined),
     include: enrollmentInclude,
   });
-  return rows.map(serializeEnrollment);
+  const rows = items.map(serializeEnrollment);
+  return { rows, total: filters?.page ? await prisma.maintenancePlanEnrollment.count({ where }) : rows.length };
 }
 
 export type FieldPayment = {

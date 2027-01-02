@@ -11,7 +11,7 @@ export default function GoogleBusinessIntegrationsPage() {
       <PageHeader
         breadcrumb={["Settings", "Integrations", "Google Business Profile"]}
         title="Google Business Profile"
-        subtitle="Connect your Google account and choose the listing used for marketing metrics, reviews, posts, and photos."
+
         actions={
           <Button size="sm" variant="outline" asChild>
             <Link href="/settings/integrations">Back to integrations</Link>

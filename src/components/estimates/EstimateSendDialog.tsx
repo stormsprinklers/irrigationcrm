@@ -1,5 +1,7 @@
 "use client";
 
+import { useDialogFocus } from "@/components/ui/useDialogFocus";
+
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, Loader2, Mail, MessageSquare, Send } from "lucide-react";
@@ -99,13 +101,16 @@ function lightingPreviewUrl(estimate: EstimatePreview | null): string | null {
 
 export function EstimateSendDialog({ open, estimateId, onClose, onSent }: Props) {
   const [estimate, setEstimate] = useState<EstimatePreview | null>(null);
+  const panel = useDialogFocus(open);
   const [loading, setLoading] = useState(false);
+  const [unknown, setUnknown] = useState(false);
   const [sending, setSending] = useState(false);
   const [channel, setChannel] = useState<Channel>("email");
   const [activeOptionId, setActiveOptionId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !estimateId) {
+      setUnknown(false);
       setEstimate(null);
       return;
     }
@@ -169,7 +174,7 @@ export function EstimateSendDialog({ open, estimateId, onClose, onSent }: Props)
     : { subtotal: 0, discountTotal: 0, total: 0 };
 
   async function send() {
-    if (!estimateId || !estimate) return;
+    if (!estimateId || !estimate || sending || unknown) return;
     if (channel === "email" && !estimate.customer.email) {
       toast.error("Customer has no email address");
       return;
@@ -190,6 +195,7 @@ export function EstimateSendDialog({ open, estimateId, onClose, onSent }: Props)
         body: JSON.stringify({ channel }),
       });
       const data = await res.json().catch(() => ({}));
+      if (res.status >= 500) throw new Error();
       if (!res.ok) {
         const reason = Array.isArray(data.skipped) ? data.skipped[0] : null;
         toast.error(reason || data.error || "Failed to send estimate");
@@ -198,6 +204,10 @@ export function EstimateSendDialog({ open, estimateId, onClose, onSent }: Props)
       toast.success(channel === "email" ? "Estimate emailed" : channel === "sms" ? "Estimate texted" : "Estimate emailed and texted");
       onSent?.();
       onClose();
+    } catch {
+      setUnknown(true);
+      panel.current?.focus();
+      toast.error("Delivery unconfirmed. Check the estimate history before resending.");
     } finally {
       setSending(false);
     }
@@ -208,6 +218,14 @@ export function EstimateSendDialog({ open, estimateId, onClose, onSent }: Props)
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div
+        ref={panel}
+        tabIndex={-1}
+        onKeyDown={event => {
+          if (event.key === "Escape" && !event.defaultPrevented && !sending) {
+            event.stopPropagation();
+            onClose();
+          }
+        }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="estimate-send-title"
@@ -413,7 +431,7 @@ export function EstimateSendDialog({ open, estimateId, onClose, onSent }: Props)
             <Button
               type="button"
               disabled={
-                sending ||
+                unknown || sending ||
                 loading ||
                 !estimate ||
                 (channel === "email"

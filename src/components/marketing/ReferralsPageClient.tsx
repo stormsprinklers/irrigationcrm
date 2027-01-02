@@ -264,7 +264,7 @@ export function ReferralsPageClient() {
         <PageHeader
           breadcrumb={["Marketing", "Referrals"]}
           title="Referrals"
-          subtitle="Customer referral program with division-based rewards and Stripe Connect payouts."
+          subtitle="Rewards are paid through Stripe Connect."
           actions={
             <Button size="sm" variant="outline" onClick={() => void refresh()} disabled={loading}>
               <RefreshCw className={`mr-1.5 h-4 w-4 ${loading ? "animate-spin" : ""}`} />

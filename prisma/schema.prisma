@@ -3955,6 +3955,7 @@ model Estimate {
   holidayLightingQuote HolidayLightingQuote?
 
   @@unique([companyId, estimateNumber])
+  @@index([companyId, createdAt, id])
   @@index([companyId, status])
   @@index([companyId, needsScheduling])
   @@index([customerId])
@@ -4110,6 +4111,7 @@ model Invoice {
   maintenanceBillingPeriods MaintenancePlanBillingPeriod[]
 
   @@unique([companyId, invoiceNumber])
+  @@index([companyId, createdAt, id])
   @@index([companyId, status])
   @@index([customerId])
 }
@@ -5357,4 +5359,21 @@ model VehicleIssue {
 
   @@index([vehicleId, status])
   @@index([vehicleId, reportedAt])
+}
+
+model InvoiceCounter {
+  companyId  String @id
+  lastNumber BigInt
+}
+
+model CreateRequest {
+  companyId String
+  actorId   String
+  operation String
+  key       String
+  digest    String
+  recordId  String?
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([companyId, actorId, operation, key])
 }

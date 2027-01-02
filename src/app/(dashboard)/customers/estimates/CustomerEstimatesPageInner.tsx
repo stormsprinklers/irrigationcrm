@@ -1,6 +1,8 @@
 "use client";
+import { useCreateRecord } from "@/components/ui/useCreateRecord";
 
-import { useEffect, useState } from "react";
+import { useRecordList } from "@/components/ui/useRecordList";
+
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { format } from "date-fns";
@@ -28,14 +30,15 @@ function formatCurrency(value: number) {
 }
 
 export default function CustomerEstimatesPageInner() {
+  const { createRecord } = useCreateRecord("estimates");
   const searchParams = useSearchParams();
   const {
     enabled: holidayLightingEnabled,
     loading: holidayLightingFeaturesLoading,
   } = useHolidayLightingFeatures();
   const visitId = searchParams.get("visitId");
-  const [estimates, setEstimates] = useState<
-    Array<{
+  const { rows: estimates, search, setSearch, loading, failed, controls,  } =
+    useRecordList<{
       id: string;
       estimateNumber?: string | null;
       displayNumber?: string | null;
@@ -44,19 +47,7 @@ export default function CustomerEstimatesPageInner() {
       total: number;
       createdAt: string;
       customer: { id: string; name: string; doNotService?: boolean };
-    }>
-  >([]);
-  const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const params = search ? `?search=${encodeURIComponent(search)}` : "";
-    fetch(`/api/estimates${params}`)
-      .then((r) => r.json())
-      .then((data) => setEstimates(data.estimates ?? []))
-      .catch(() => toast.error("Failed to load estimates"))
-      .finally(() => setLoading(false));
-  }, [search]);
+    }>("estimates");
 
   async function createFromVisit() {
     if (!visitId) return;
@@ -83,21 +74,16 @@ export default function CustomerEstimatesPageInner() {
       });
       return;
     }
-    const res = await fetch("/api/estimates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const estimateId = await createRecord(JSON.stringify({
         customerId: visit.customer.id,
         propertyId: visit.property?.id,
         visitId,
-      }),
-    });
-    if (!res.ok) {
-      toast.error("Failed to create estimate");
+      }));
+    if (!estimateId) {
+      toast.error("Could not confirm the estimate. Retry with the same details.");
       return;
     }
-    const estimate = await res.json();
-    window.location.href = `/estimates/${estimate.id}`;
+    window.location.href = "/estimates/" + estimateId;
   }
 
   return (
@@ -137,7 +123,8 @@ export default function CustomerEstimatesPageInner() {
           className="max-w-sm"
         />
       </div>
-      {loading ? (
+      {controls}
+      {failed ? null : loading ? (
         <p className="text-sm text-muted-foreground">Loading...</p>
       ) : estimates.length === 0 ? (
         <p className="text-sm text-muted-foreground">No estimates found.</p>

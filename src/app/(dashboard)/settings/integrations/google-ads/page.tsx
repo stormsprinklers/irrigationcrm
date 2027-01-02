@@ -12,7 +12,7 @@ export default function GoogleAdsIntegrationsPage() {
       <PageHeader
         breadcrumb={["Settings", "Integrations", "Google Ads"]}
         title="Google Ads"
-        subtitle="Connect Google Ads for reporting and automatic CRM pipeline conversion delivery through Data Manager."
+
         actions={
           <Button size="sm" variant="outline" asChild>
             <Link href="/settings/integrations">Back to integrations</Link>

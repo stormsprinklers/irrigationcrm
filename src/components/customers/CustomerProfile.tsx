@@ -1,11 +1,13 @@
 "use client";
+import { CreateCustomerVisitModal } from "@/components/customers/CreateCustomerVisitModal";
+import { useCreateRecord } from "@/components/ui/useCreateRecord";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { format } from "date-fns";
-import { ArrowLeft, ChevronDown, Eye, GitMerge, MapPin, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, GitMerge, MapPin, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,7 +44,8 @@ import {
   canManageCustomers,
   canMergeCustomers,
 } from "@/lib/customers/permissions";
-import { marketingConsentLabel } from "@/lib/marketing/opt-out";
+import { CustomerEstimatesTab, type CustomerEstimateRow } from "./CustomerEstimatesTab";
+import { ProfileDetail, ConsentBadge, PipelineStageBadge } from "./CustomerProfileFields";
 import { canViewMaintenancePlansNav } from "@/lib/settings/access";
 import { useIrrigationFeatures, useHolidayLightingFeatures, useMaintenancePlansFeatures } from "@/components/layout/CompanyBrandProvider";
 import { buildGoogleMapsUrl, formatCustomerAddress } from "@/lib/customers/maps";
@@ -88,57 +91,6 @@ function splitCustomerName(name: string) {
 
 function joinCustomerName(firstName: string, lastName: string) {
   return [firstName.trim(), lastName.trim()].filter(Boolean).join(" ");
-}
-
-function ProfileDetail({
-  label,
-  value,
-  actions,
-}: {
-  label: string;
-  value: string | null;
-  actions?: React.ReactNode;
-}) {
-  return (
-    <div>
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-      <div className="mt-1 flex items-center gap-1">
-        <p className="text-sm">{value || "—"}</p>
-        {actions}
-      </div>
-    </div>
-  );
-}
-
-function ConsentBadge({ value }: { value: boolean }) {
-  const optedOut = Boolean(value);
-  return (
-    <Badge variant={optedOut ? "destructive" : "success"}>
-      {marketingConsentLabel(optedOut)}
-    </Badge>
-  );
-}
-
-function PipelineStageBadge({ stage }: { stage: CustomerDTO["pipelineStage"] }) {
-  const label = stage
-    ? {
-        LEAD: "Lead",
-        QUALIFIED: "Qualified Lead",
-        CONVERTED: "Converted Lead",
-        SOLD: "Sold",
-        DISQUALIFIED: "Disqualified",
-      }[stage]
-    : "Not in pipeline";
-  return (
-    <Badge
-      variant="outline"
-      className={stage
-        ? "border-blue-200 bg-blue-100 text-blue-800 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-300"
-        : "bg-muted text-muted-foreground"}
-    >
-      {label}
-    </Badge>
-  );
 }
 
 function MarketingConsentSelect({
@@ -228,6 +180,8 @@ export function CustomerProfile({ customerId }: Props) {
     "invoices",
     ...(maintenanceEnabled ? (["maintenance"] as const) : []),
   ]), [maintenanceEnabled]);
+  const { createRecord } = useCreateRecord("estimates");
+  const [scheduleOpen, setScheduleOpen] = useState(searchParams.get("schedule") === "1");
   const tabFromUrl = searchParams.get("tab");
   const propertyIdFromUrl = searchParams.get("propertyId");
   const initialTab =
@@ -262,16 +216,7 @@ export function CustomerProfile({ customerId }: Props) {
       crew?: { id: string; name: string } | null;
     }>
   >([]);
-  const [estimates, setEstimates] = useState<
-    Array<{
-      id: string;
-      estimateNumber?: string | null;
-      displayNumber?: string | null;
-      status: string;
-      total: number;
-      createdAt: string;
-    }>
-  >([]);
+  const [estimates, setEstimates] = useState<CustomerEstimateRow[]>([]);
   const [invoices, setInvoices] = useState<
     Array<{
       id: string;
@@ -287,6 +232,30 @@ export function CustomerProfile({ customerId }: Props) {
     }>
   >([]);
   const [enrollments, setEnrollments] = useState<EnrollmentDTO[]>([]);
+  const [planState, setPlanState] = useState<"loading" | "failed" | "ready">("loading");
+  const [planVersion, refreshPlans] = useState(0);
+  useEffect(() => {
+    if (activeTab !== "maintenance" || !showMaintenance) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function loadPlans() {
+      setPlanState("loading");
+      const rows = new Map<string, EnrollmentDTO>();
+      for (let page = 1; !signal.aborted; page++) {
+        const params = new URLSearchParams({ customerId, page: String(page) });
+        const response = await fetch("/api/maintenance-plans/enrollments?" + params, { signal });
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!Array.isArray(data.enrollments) || !Number.isSafeInteger(data.total)) throw new Error();
+        for (const row of data.enrollments) rows.set(row.id, row);
+        if (rows.size >= data.total) break;
+        if (!data.enrollments.length) throw new Error();
+      }
+      if (!signal.aborted) { setEnrollments([...rows.values()]); setPlanState("ready"); }
+    }
+    void loadPlans().catch(() => { if (!signal.aborted) setPlanState("failed"); });
+    return () => controller.abort();
+  }, [customerId, activeTab, showMaintenance, planVersion, userRole]);
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [visitPropertyId, setVisitPropertyId] = useState("");
   const [creatingVisit, setCreatingVisit] = useState(false);
@@ -366,7 +335,7 @@ export function CustomerProfile({ customerId }: Props) {
   }
 
   const load = useCallback(async () => {
-    const [customerRes, propertiesRes, phonesRes, estimatesRes, invoicesRes, enrollmentsRes, historyRes] =
+    const [customerRes, propertiesRes, phonesRes, estimatesRes, invoicesRes, historyRes] =
       await Promise.all([
       fetch(`/api/customers/${customerId}`),
       fetch(`/api/customers/${customerId}/properties`),
@@ -375,7 +344,6 @@ export function CustomerProfile({ customerId }: Props) {
       canViewInvoices
         ? fetch(`/api/invoices?customerId=${customerId}`)
         : Promise.resolve(null),
-      showMaintenance ? fetch(`/api/maintenance-plans/enrollments?customerId=${customerId}`) : null,
       fetch(`/api/customers/${customerId}/history`),
     ]);
 
@@ -398,10 +366,6 @@ export function CustomerProfile({ customerId }: Props) {
     } else if (!canViewInvoices) {
       setInvoices([]);
     }
-    if (enrollmentsRes?.ok) {
-      const data = await enrollmentsRes.json();
-      setEnrollments(data.enrollments ?? []);
-    } else setEnrollments([]);
     const historyData = historyRes.ok ? await historyRes.json() : null;
 
     const now = new Date();
@@ -427,7 +391,7 @@ export function CustomerProfile({ customerId }: Props) {
           new Date(b.startAt).getTime() - new Date(a.startAt).getTime()
       ));
     }
-  }, [customerId, canViewInvoices, showMaintenance]);
+  }, [customerId, canViewInvoices]);
 
   useEffect(() => {
     load()
@@ -768,17 +732,12 @@ export function CustomerProfile({ customerId }: Props) {
       });
       return;
     }
-    const res = await fetch("/api/estimates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ customerId }),
-    });
-    if (!res.ok) {
-      toast.error("Failed to create estimate");
+    const estimateId = await createRecord(JSON.stringify({ customerId }));
+    if (!estimateId) {
+      toast.error("Could not confirm the estimate. Retry with the same details.");
       return;
     }
-    const estimate = await res.json();
-    window.location.href = `/estimates/${estimate.id}`;
+    window.location.href = "/estimates/" + estimateId;
   }
 
   async function addPhone(e: React.FormEvent) {
@@ -1567,78 +1526,11 @@ export function CustomerProfile({ customerId }: Props) {
         </TabsContent>
         ) : null}
 
-        <TabsContent value="estimates" className="space-y-4">
-          <div className="flex justify-end">
-            <Button onClick={createEstimate} disabled={holidayFeaturesLoading}>
-              <Plus className="h-4 w-4" />
-              Create estimate
-            </Button>
-          </div>
-          <Card>
-            <CardContent className="pt-6">
-              {estimates.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No estimates yet.</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Estimate</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Total</TableHead>
-                      <TableHead>Created</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {estimates.map((estimate) => {
-                      const estimateUrl = `/estimates/${estimate.id}`;
-                      const estimateLabel =
-                        estimate.displayNumber ?? estimate.estimateNumber ?? "Estimate";
-                      return (
-                      <TableRow
-                        key={estimate.id}
-                        role="link"
-                        tabIndex={0}
-                        aria-label={`View ${estimateLabel}`}
-                        className="cursor-pointer"
-                        onClick={() => router.push(estimateUrl)}
-                        onKeyDown={(event) => {
-                          if (event.key !== "Enter" && event.key !== " ") return;
-                          event.preventDefault();
-                          router.push(estimateUrl);
-                        }}
-                      >
-                        <TableCell className="font-medium text-primary">
-                          {estimateLabel}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant="outline">{estimate.status}</Badge>
-                        </TableCell>
-                        <TableCell>{formatCurrency(estimate.total)}</TableCell>
-                        <TableCell>{format(new Date(estimate.createdAt), "MMM d, yyyy")}</TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              router.push(estimateUrl);
-                            }}
-                          >
-                            <Eye className="h-4 w-4" />
-                            View
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+        <CustomerEstimatesTab
+          estimates={estimates}
+          createEstimate={createEstimate}
+          holidayFeaturesLoading={holidayFeaturesLoading}
+        />
 
         {canViewInvoices ? (
         <TabsContent value="invoices">
@@ -1809,7 +1701,9 @@ export function CustomerProfile({ customerId }: Props) {
 
         {showMaintenance ? (
         <TabsContent value="maintenance" className="space-y-4">
-          <CustomerMaintenancePlansTab enrollments={enrollments} onEnroll={userRole === "TECH" ? undefined : openEnrollModal} />
+          {planState === "loading" ? <p role="status">Loading plans…</p> :
+              planState === "failed" ? <Button variant="outline" onClick={() => refreshPlans(v => v + 1)}>Retry loading plans</Button> :
+              <CustomerMaintenancePlansTab enrollments={enrollments} onEnroll={userRole === "TECH" ? undefined : openEnrollModal} />}
         </TabsContent>
         ) : null}
       </Tabs>
@@ -2039,13 +1933,20 @@ export function CustomerProfile({ customerId }: Props) {
         </div>
       )}
 
+      {scheduleOpen && <CreateCustomerVisitModal open customer={customer} properties={properties}
+        onClose={() => {
+          setScheduleOpen(false);
+          const url = new URL(window.location.href);
+          url.searchParams.delete("schedule");
+          history.replaceState(null, "", url);
+        }} />}
       <EnrollPlanModal
         key={customerId}
         customerId={customerId}
         properties={properties}
         open={enrollOpen}
         onClose={() => setEnrollOpen(false)}
-        onEnrolled={load}
+        onEnrolled={async () => { refreshPlans(v => v + 1); await load(); }}
       />
 
       <InvoiceDetailsDialog invoiceId={viewInvoiceId} onClose={() => setViewInvoiceId(null)} />

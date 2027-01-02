@@ -58,7 +58,13 @@ export async function buildCampaignRecipients(campaignId: string) {
   }> = [];
 
   const filters = campaign.audienceFilters as AudienceFilters | null;
-  if (filters && Object.keys(filters).some((k) => {
+  const requiredList = (filters as { requiredContactListId?: string } | null)?.requiredContactListId;
+  if ((requiredList && requiredList !== campaign.listId) ||
+      (campaign.listId && (!campaign.list?.members.length || campaign.list.companyId !== campaign.companyId ||
+        campaign.list.members.some(member => member.customer && member.customer.companyId !== campaign.companyId)))) {
+    throw new Error("Contact list is empty or unavailable. Review the audience before sending.");
+  }
+  if (!requiredList && filters && Object.keys(filters).some((k) => {
     const v = filters[k as keyof AudienceFilters];
     return Array.isArray(v) ? v.length > 0 : Boolean(v);
   })) {

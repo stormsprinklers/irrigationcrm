@@ -1,4 +1,5 @@
 "use client";
+import { useDialogFocus } from "@/components/ui/useDialogFocus";
 
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +28,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: Props) {
+  const panel = useDialogFocus(open);
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -44,12 +46,12 @@ export function ConfirmDialog({
         <button
           type="button"
           className="absolute inset-0 bg-black/50"
-          aria-label="Close confirmation"
+          aria-label="Close confirmation" tabIndex={-1}
           disabled={busy}
           onClick={onCancel}
         />
         <div
-          role="alertdialog"
+          ref={panel} tabIndex={-1} role="alertdialog"
           aria-modal="true"
           aria-labelledby="confirm-dialog-title"
           aria-describedby="confirm-dialog-desc"
